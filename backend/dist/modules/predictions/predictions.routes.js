@@ -13,6 +13,5 @@ exports.predictionsRouter = (0, express_1.Router)();
 exports.predictionsRouter.get("/", auth_1.requireAuth, predictions_controller_1.predictionsController.list);
 exports.predictionsRouter.post("/bulk", auth_1.requireAuth, predictions_controller_1.predictionsController.saveBulk);
 exports.predictionsRouter.post("/import", auth_1.requireAuth, upload.single("file"), predictions_controller_1.predictionsController.importFile);
-exports.predictionsRouter.get("/template/csv", auth_1.requireAuth, predictions_controller_1.predictionsController.downloadCsvTemplate);
 exports.predictionsRouter.get("/template/xlsx", auth_1.requireAuth, predictions_controller_1.predictionsController.downloadXlsxTemplate);
 //# sourceMappingURL=predictions.routes.js.map

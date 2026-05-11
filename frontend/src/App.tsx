@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import axios, { AxiosError } from "axios";
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import "./App.css";
 
 type Role = "ADMIN" | "PLAYER";
@@ -53,7 +53,7 @@ type ApiErrorResponse = {
 };
 
 function api(token?: string) {
-  return axios.create({
+  const instance = axios.create({
     baseURL: API_URL,
     headers: token
       ? {
@@ -61,6 +61,21 @@ function api(token?: string) {
         }
       : undefined,
   });
+
+  if (token) {
+    instance.interceptors.response.use(
+      (response) => response,
+      (error: AxiosError) => {
+        if (error.response?.status === 401) {
+          clearAuth();
+          window.location.href = "/login";
+        }
+        return Promise.reject(error);
+      },
+    );
+  }
+
+  return instance;
 }
 
 function getStoredAuth(): { token: string; user: User } | null {
@@ -120,6 +135,48 @@ function getApiErrorMessage(error: unknown, fallbackMessage: string) {
   return data.message ?? fallbackMessage;
 }
 
+type ToastChange = { match: string; before: string; after: string };
+
+type ToastData = {
+  kind: "success" | "error";
+  title: string;
+  message?: string;
+  changes?: ToastChange[];
+};
+
+function Toast({ data, onClose }: { data: ToastData; onClose: () => void }) {
+  useEffect(() => {
+    const timer = setTimeout(onClose, data.kind === "success" ? 10000 : 8000);
+    return () => clearTimeout(timer);
+  }, [data, onClose]);
+
+  return (
+    <div className={`toast toast-${data.kind}`} role="alert">
+      <div className="toast-header">
+        <span className="toast-title">{data.title}</span>
+        <button className="toast-close" onClick={onClose} aria-label="Fechar">
+          ✕
+        </button>
+      </div>
+      {data.message && <p className="toast-message">{data.message}</p>}
+      {data.changes && data.changes.length > 0 && (
+        <ul className="toast-changes">
+          {data.changes.map((c) => (
+            <li key={c.match}>
+              <span className="toast-match">{c.match}</span>
+              <span className="toast-score-diff">
+                <span className="toast-score-before">{c.before}</span>
+                <span className="toast-arrow">→</span>
+                <span className="toast-score-after">{c.after}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function LoginPage({ onAuthenticated }: { onAuthenticated: (token: string, user: User) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -158,6 +215,119 @@ function LoginPage({ onAuthenticated }: { onAuthenticated: (token: string, user:
         </form>
         <p>
           Nao tem conta? <Link to="/registrar">Criar cadastro</Link>
+        </p>
+        <p>
+          <Link to="/esqueci-senha" className="text-link">
+            Esqueceu a senha?
+          </Link>
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function ForgotPasswordPage() {
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await api().post("/auth/password-reset/request", { email });
+      setMessage(response.data.message ?? "Se o email existir, enviaremos instrucoes para redefinir sua senha.");
+    } catch (error) {
+      setError(getApiErrorMessage(error, "Nao foi possivel solicitar o reset de senha."));
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <div className="card auth-card">
+        <h1>Esqueceu a senha?</h1>
+        <p className="section-copy">Informe seu email para receber as instrucoes de redefinicao.</p>
+        <form onSubmit={handleSubmit} className="grid-form">
+          <label>
+            Email
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </label>
+          {error && <div className="error">{error}</div>}
+          {message && <div className="message">{message}</div>}
+          <button type="submit">Enviar instrucoes</button>
+        </form>
+        <p>
+          <Link to="/login" className="text-link">
+            Voltar para login
+          </Link>
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function ResetPasswordPage() {
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get("token") ?? "";
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (!token) {
+      setError("Token de reset ausente. Solicite um novo link de redefinicao.");
+      return;
+    }
+
+    try {
+      const response = await api().post("/auth/password-reset/confirm", {
+        token,
+        password,
+        confirmPassword,
+      });
+
+      setMessage(response.data.message ?? "Senha redefinida com sucesso.");
+      setPassword("");
+      setConfirmPassword("");
+    } catch (error) {
+      setError(getApiErrorMessage(error, "Nao foi possivel redefinir a senha."));
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <div className="card auth-card">
+        <h1>Redefinir senha</h1>
+        <p className="section-copy">Digite sua nova senha para concluir o reset.</p>
+        <form onSubmit={handleSubmit} className="grid-form">
+          <label>
+            Nova senha
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </label>
+          <label>
+            Confirmacao de senha
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+          </label>
+          {error && <div className="error">{error}</div>}
+          {message && <div className="message">{message}</div>}
+          <button type="submit">Atualizar senha</button>
+        </form>
+        <p>
+          <Link to="/login" className="text-link">
+            Voltar para login
+          </Link>
         </p>
       </div>
     </main>
@@ -232,8 +402,10 @@ function RegisterPage({ onAuthenticated }: { onAuthenticated: (token: string, us
 function PredictionsPage({ token }: { token: string }) {
   const [matches, setMatches] = useState<Match[]>([]);
   const [values, setValues] = useState<Record<number, PredictionFormValue>>({});
+  const savedValuesRef = useRef<Record<number, PredictionFormValue>>({});
   const [file, setFile] = useState<File | null>(null);
-  const [message, setMessage] = useState("");
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const [isSavingPredictions, setIsSavingPredictions] = useState(false);
   const [blankMatches, setBlankMatches] = useState<string[]>([]);
 
   async function loadData() {
@@ -260,12 +432,15 @@ function PredictionsPage({ token }: { token: string }) {
       };
     }
 
+    savedValuesRef.current = { ...initialValues };
     setMatches(matchRows);
     setValues(initialValues);
   }
 
   useEffect(() => {
-    loadData().catch(() => setMessage("Falha ao carregar jogos e palpites."));
+    loadData().catch(() =>
+      setToast({ kind: "error", title: "Erro ao carregar", message: "Nao foi possivel carregar os palpites. Entre em contato com o administrador." })
+    );
   }, []);
 
   const sorted = useMemo(
@@ -286,11 +461,16 @@ function PredictionsPage({ token }: { token: string }) {
   async function savePredictions() {
     const blankList = sorted
       .filter((m) => values[m.id]?.homeGuess === "" || values[m.id]?.awayGuess === "")
-      .map((m) => `${m.homeTeam} x ${m.awayTeam} - Palpite em branco`);
+      .map((m) => `${m.homeTeam} x ${m.awayTeam}`);
 
     if (blankList.length > 0) {
-      setMessage("Existem partidas com palpite em branco.");
-      setBlankMatches(blankList);
+      setToast({
+        kind: "error",
+        title: "Palpites em branco",
+        message: "Preencha todos os palpites antes de salvar.",
+        changes: blankList.map((m) => ({ match: m, before: "", after: "sem palpite" })),
+      });
+      setBlankMatches(blankList.map((m) => `${m} - Palpite em branco`));
       return;
     }
 
@@ -301,19 +481,53 @@ function PredictionsPage({ token }: { token: string }) {
     }));
 
     try {
-      const response = await api(token).post("/predictions/bulk", { predictions: payload });
-      setMessage(`Palpites salvos: ${response.data.updated}. Ignorados: ${response.data.skipped}.`);
+      setIsSavingPredictions(true);
+      const snapshotBefore = { ...savedValuesRef.current };
+      await api(token).post("/predictions/bulk", { predictions: payload });
+
+      const changes: ToastChange[] = matches
+        .filter((m) => {
+          const before = snapshotBefore[m.id];
+          const after = values[m.id];
+          return before && after && (before.homeGuess !== after.homeGuess || before.awayGuess !== after.awayGuess);
+        })
+        .map((m) => ({
+          match: `${m.homeTeam} x ${m.awayTeam}`,
+          before: snapshotBefore[m.id]
+            ? `${snapshotBefore[m.id].homeGuess} x ${snapshotBefore[m.id].awayGuess}`
+            : "—",
+          after: `${values[m.id].homeGuess} x ${values[m.id].awayGuess}`,
+        }));
+
+      setToast(
+        changes.length > 0
+          ? { kind: "success", title: `${changes.length} palpite(s) alterado(s)`, changes }
+          : { kind: "success", title: "Palpites salvos", message: "Nenhuma alteracao detectada." },
+      );
       setBlankMatches([]);
       await loadData();
-    } catch {
-      setMessage("Falha ao salvar palpites.");
+    } catch (error) {
+      const apiMessage = axios.isAxiosError(error)
+        ? (error as AxiosError<{ message?: string }>).response?.data?.message
+        : undefined;
+      const is400 = axios.isAxiosError(error) && (error as AxiosError).response?.status === 400;
+
+      setToast({
+        kind: "error",
+        title: "Nao foi possivel salvar",
+        message: is400 && apiMessage
+          ? apiMessage
+          : "Nao foi possivel salvar os palpites. Entre em contato com o administrador.",
+      });
       setBlankMatches([]);
+    } finally {
+      setIsSavingPredictions(false);
     }
   }
 
   async function importFile() {
     if (!file) {
-      setMessage("Selecione um arquivo XLSX.");
+      setToast({ kind: "error", title: "Arquivo nao selecionado", message: "Selecione um arquivo XLSX antes de importar." });
       return;
     }
 
@@ -322,27 +536,41 @@ function PredictionsPage({ token }: { token: string }) {
 
     try {
       const response = await api(token).post("/predictions/import", formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
+        headers: { "Content-Type": "multipart/form-data" },
       });
 
-      setMessage(
-        `Importado. Total: ${response.data.total}. Atualizados: ${response.data.updated}. Ignorados: ${response.data.skipped}.`,
-      );
+      setToast({
+        kind: "success",
+        title: "Planilha importada",
+        message: `Total: ${response.data.total}. Atualizados: ${response.data.updated}. Ignorados: ${response.data.skipped}.`,
+      });
       setBlankMatches([]);
       await loadData();
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const data = (error as AxiosError<ApiErrorResponse>).response?.data;
         if (data?.blankMatches?.length) {
-          setMessage(data.message ?? "Existem partidas com palpite em branco na planilha.");
+          setToast({
+            kind: "error",
+            title: "Palpites em branco na planilha",
+            message: data.message ?? "Existem partidas com palpite em branco.",
+            changes: data.blankMatches.map((m: string) => ({ match: m.replace(" - Palpite em branco", ""), before: "", after: "sem palpite" })),
+          });
           setBlankMatches(data.blankMatches);
           return;
         }
+        const apiMessage = data?.message;
+        const is400 = (error as AxiosError).response?.status === 400;
+        setToast({
+          kind: "error",
+          title: "Nao foi possivel importar",
+          message: is400 && apiMessage
+            ? apiMessage
+            : "Nao foi possivel importar a planilha. Entre em contato com o administrador.",
+        });
+        return;
       }
-
-      setMessage("Falha na importacao da planilha.");
+      setToast({ kind: "error", title: "Nao foi possivel importar", message: "Nao foi possivel importar a planilha. Entre em contato com o administrador." });
       setBlankMatches([]);
     }
   }
@@ -361,6 +589,7 @@ function PredictionsPage({ token }: { token: string }) {
 
   return (
     <div className="page page-grid">
+      {toast && <Toast data={toast} onClose={() => setToast(null)} />}
       <section className="card">
         <h2>Palpites por formulario</h2>
         <p className="section-copy">Preencha os palpites e salve no final.</p>
@@ -384,7 +613,9 @@ function PredictionsPage({ token }: { token: string }) {
             <small>{new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</small>
           </div>
         ))}
-        <button onClick={savePredictions}>Salvar palpites</button>
+        <button onClick={savePredictions} disabled={isSavingPredictions}>
+          {isSavingPredictions ? "Salvando..." : "Salvar palpites"}
+        </button>
       </section>
 
       <section className="card">
@@ -399,7 +630,6 @@ function PredictionsPage({ token }: { token: string }) {
         </div>
       </section>
 
-      {message && <div className="message">{message}</div>}
       {blankMatches.length > 0 && (
         <section className="card validation-list-card">
           <h3>Partidas com palpite em branco</h3>
@@ -411,6 +641,73 @@ function PredictionsPage({ token }: { token: string }) {
         </section>
       )}
     </div>
+  );
+}
+
+function ProfilePage({ token }: { token: string }) {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function handleChangePassword(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await api(token).put("/auth/password", {
+        currentPassword,
+        newPassword,
+        confirmPassword,
+      });
+      setMessage(response.data.message ?? "Senha alterada com sucesso.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (error) {
+      setError(getApiErrorMessage(error, "Nao foi possivel alterar a senha."));
+    }
+  }
+
+  return (
+    <section className="card page" style={{ maxWidth: 520 }}>
+      <h2>Minha conta</h2>
+      <p className="section-copy">Altere sua senha abaixo.</p>
+      <form onSubmit={handleChangePassword} className="grid-form">
+        <label>
+          Senha atual
+          <input
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Nova senha
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Confirmacao de senha
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            required
+          />
+        </label>
+        {error && <div className="error">{error}</div>}
+        {message && <div className="message">{message}</div>}
+        <button type="submit">Alterar senha</button>
+      </form>
+    </section>
   );
 }
 
@@ -525,6 +822,7 @@ function PrivateLayout({ token, user, onLogout }: { token: string; user: User; o
           <Link to="/palpites">Palpites</Link>
           <Link to="/ranking">Ranking</Link>
           <Link to="/admin/resultados">Resultados</Link>
+          <Link to="/minha-conta">Minha conta</Link>
         </nav>
         <div className="account">
           <span className="account-name">{user.name}</span>
@@ -535,6 +833,7 @@ function PrivateLayout({ token, user, onLogout }: { token: string; user: User; o
         <Route path="/palpites" element={<PredictionsPage token={token} />} />
         <Route path="/ranking" element={<RankingPage token={token} />} />
         <Route path="/admin/resultados" element={<AdminResultsPage token={token} user={user} />} />
+        <Route path="/minha-conta" element={<ProfilePage token={token} />} />
         <Route path="*" element={<Navigate to="/palpites" replace />} />
       </Routes>
     </div>
@@ -563,6 +862,8 @@ function AppRoutes() {
       <Routes>
         <Route path="/login" element={<LoginPage onAuthenticated={onAuthenticated} />} />
         <Route path="/registrar" element={<RegisterPage onAuthenticated={onAuthenticated} />} />
+        <Route path="/esqueci-senha" element={<ForgotPasswordPage />} />
+        <Route path="/redefinir-senha" element={<ResetPasswordPage />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     );

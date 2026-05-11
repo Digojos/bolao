@@ -7,5 +7,8 @@ const auth_controller_1 = require("./controllers/auth.controller");
 exports.authRouter = (0, express_1.Router)();
 exports.authRouter.post("/register", auth_controller_1.authController.register);
 exports.authRouter.post("/login", auth_controller_1.authController.login);
+exports.authRouter.post("/password-reset/request", auth_controller_1.authController.requestPasswordReset);
+exports.authRouter.post("/password-reset/confirm", auth_controller_1.authController.resetPassword);
+exports.authRouter.put("/password", auth_1.requireAuth, auth_controller_1.authController.changePassword);
 exports.authRouter.get("/me", auth_1.requireAuth, auth_controller_1.authController.me);
 //# sourceMappingURL=auth.routes.js.map

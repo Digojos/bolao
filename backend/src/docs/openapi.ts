@@ -45,6 +45,22 @@ export const openApiDocument = {
           password: { type: "string", minLength: 6 },
         },
       },
+      PasswordResetRequest: {
+        type: "object",
+        required: ["email"],
+        properties: {
+          email: { type: "string", format: "email" },
+        },
+      },
+      PasswordResetConfirmRequest: {
+        type: "object",
+        required: ["token", "password", "confirmPassword"],
+        properties: {
+          token: { type: "string" },
+          password: { type: "string", minLength: 6 },
+          confirmPassword: { type: "string", minLength: 6 },
+        },
+      },
       MatchCreateRequest: {
         type: "object",
         required: ["phase", "homeTeam", "awayTeam", "kickoffAt", "order"],
@@ -155,6 +171,45 @@ export const openApiDocument = {
         responses: {
           "200": { description: "Dados do usuario" },
           "401": { description: "Token invalido" },
+        },
+      },
+    },
+    "/auth/password-reset/request": {
+      post: {
+        tags: ["Auth"],
+        summary: "Solicitar reset de senha",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                $ref: "#/components/schemas/PasswordResetRequest",
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Solicitacao processada" },
+        },
+      },
+    },
+    "/auth/password-reset/confirm": {
+      post: {
+        tags: ["Auth"],
+        summary: "Confirmar reset de senha",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                $ref: "#/components/schemas/PasswordResetConfirmRequest",
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Senha redefinida" },
+          "400": { description: "Token invalido ou expirado" },
         },
       },
     },

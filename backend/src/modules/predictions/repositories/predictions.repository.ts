@@ -34,4 +34,11 @@ export const predictionsRepository = {
       select: { id: true, homeTeam: true, awayTeam: true },
     });
   },
+
+  listPredictionsForTemplate(userId: string) {
+    return prisma.prediction.findMany({
+      where: { userId },
+      select: { matchId: true, homeGuess: true, awayGuess: true },
+    });
+  },
 };

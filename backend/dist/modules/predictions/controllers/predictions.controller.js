@@ -19,7 +19,7 @@ exports.predictionsController = {
     async saveBulk(req, res) {
         const data = predictionListSchema.parse(req.body);
         const result = await predictions_service_1.predictionsService.saveBulk(req.user.userId, data.predictions);
-        return res.json(result);
+        return res.status(result.status).json(result.body);
     },
     async importFile(req, res) {
         if (!req.file) {
@@ -28,14 +28,8 @@ exports.predictionsController = {
         const result = await predictions_service_1.predictionsService.importFile(req.user.userId, req.file.buffer, req.file.originalname);
         return res.status(result.status).json(result.body);
     },
-    async downloadCsvTemplate(_req, res) {
-        const csv = await predictions_service_1.predictionsService.buildCsvTemplate();
-        res.setHeader("Content-Type", "text/csv");
-        res.setHeader("Content-Disposition", "attachment; filename=template-palpites.csv");
-        return res.send(csv);
-    },
-    async downloadXlsxTemplate(_req, res) {
-        const buffer = await predictions_service_1.predictionsService.buildXlsxTemplate();
+    async downloadXlsxTemplate(req, res) {
+        const buffer = await predictions_service_1.predictionsService.buildXlsxTemplate(req.user.userId);
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         res.setHeader("Content-Disposition", "attachment; filename=template-palpites.xlsx");
         return res.send(buffer);

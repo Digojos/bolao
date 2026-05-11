@@ -198,6 +198,14 @@ button:hover {
   filter: saturate(1.05);
 }
 
+button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  filter: none;
+}
+
 .group-block {
   margin-top: 18px;
   padding: 18px;
@@ -310,6 +318,137 @@ button:hover {
   border: 1px solid #f0b6ae;
   border-radius: 14px;
   color: #8f1d1d;
+}
+
+.toast {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  width: min(520px, calc(100vw - 32px));
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 20px 48px rgba(10, 34, 20, 0.22);
+  animation: toast-in 220ms ease;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(-12px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+.toast-success {
+  background: linear-gradient(135deg, #edf9f1, #d8f3e4);
+  border: 1px solid #7ecf98;
+  color: #1c5533;
+}
+
+.toast-error {
+  background: linear-gradient(135deg, #fff0ef, #ffe4e2);
+  border: 1px solid #f0b6ae;
+  color: #7f1d1d;
+}
+
+.toast-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.toast-title {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.toast-close {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  color: inherit;
+  padding: 2px 6px;
+  border-radius: 8px;
+  line-height: 1;
+  opacity: 0.7;
+  transition: opacity 150ms ease, background 150ms ease;
+}
+
+.toast-close:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.07);
+  transform: none;
+  box-shadow: none;
+  filter: none;
+}
+
+.toast-message {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.toast-changes {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+}
+
+.toast-changes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.88rem;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.toast-match {
+  font-weight: 600;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast-score-diff {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.toast-score-before {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.toast-arrow {
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.toast-score-after {
+  font-weight: 700;
+}
+
+.text-link {
+  color: #0d5f39;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.text-link:hover {
+  text-decoration: underline;
 }
 
 .table-wrap {

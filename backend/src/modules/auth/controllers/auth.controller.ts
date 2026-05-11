@@ -14,6 +14,22 @@ const loginSchema = z.object({
   password: z.string().min(6),
 });
 
+const requestPasswordResetSchema = z.object({
+  email: z.string().email(),
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(6),
+  confirmPassword: z.string().min(6),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(6),
+  confirmPassword: z.string().min(6),
+});
+
 export const authController = {
   async register(req: Request, res: Response) {
     const data = registerSchema.parse(req.body);
@@ -30,5 +46,23 @@ export const authController = {
   async me(req: Request, res: Response) {
     const result = await authService.me(req.user!.userId);
     return res.json(result);
+  },
+
+  async requestPasswordReset(req: Request, res: Response) {
+    const data = requestPasswordResetSchema.parse(req.body);
+    const result = await authService.requestPasswordReset(data);
+    return res.status(result.status).json(result.body);
+  },
+
+  async resetPassword(req: Request, res: Response) {
+    const data = resetPasswordSchema.parse(req.body);
+    const result = await authService.resetPassword(data);
+    return res.status(result.status).json(result.body);
+  },
+
+  async changePassword(req: Request, res: Response) {
+    const data = changePasswordSchema.parse(req.body);
+    const result = await authService.changePassword(req.user!.userId, data);
+    return res.status(result.status).json(result.body);
   },
 };
