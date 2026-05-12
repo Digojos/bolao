@@ -15,6 +15,7 @@ type User = {
 type Match = {
   id: number;
   phase: string;
+  order: number;
   groupName: string | null;
   homeTeam: string;
   awayTeam: string;
@@ -62,9 +63,14 @@ type SimulationGroupRow = {
 };
 
 type SimulationBracketMatch = {
+  matchId: number | null;
+  gameNumber: number;
   homeTeam: string;
   awayTeam: string;
-  source: string;
+  homeSource: string;
+  awaySource: string;
+  venue: string;
+  dateLabel: string;
 };
 
 type SimulationBracketSection = {
@@ -72,11 +78,18 @@ type SimulationBracketSection = {
   matches: SimulationBracketMatch[];
 };
 
+type SimulationKnockout = {
+  firstPhase: SimulationBracketSection;
+  secondPhase: SimulationBracketSection[];
+};
+
 type SimulationResponse = {
   groups: SimulationGroupRow[];
-  bracket: SimulationBracketSection[];
+  knockout: SimulationKnockout;
   missingMatches: string[];
 };
+
+type SimulationTab = "FIRST_PHASE" | "SECOND_PHASE";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3333";
 const storageKey = "world-cup-pool-auth";
@@ -112,11 +125,16 @@ function buildInitialPredictionValues(matchRows: Match[], predictionRows: Predic
 }
 
 function buildPredictionPayload(matches: Match[], values: Record<number, PredictionFormValue>) {
-  return matches.map((match) => ({
-    matchId: match.id,
-    homeGuess: Number(values[match.id].homeGuess),
-    awayGuess: Number(values[match.id].awayGuess),
-  }));
+  return matches
+    .filter((match) => {
+      const current = values[match.id];
+      return Boolean(current && current.homeGuess !== "" && current.awayGuess !== "");
+    })
+    .map((match) => ({
+      matchId: match.id,
+      homeGuess: Number(values[match.id].homeGuess),
+      awayGuess: Number(values[match.id].awayGuess),
+    }));
 }
 
 function api(token?: string) {
@@ -470,6 +488,7 @@ function PredictionsPage({ token }: { token: string }) {
   const [matches, setMatches] = useState<Match[]>([]);
   const [values, setValues] = useState<Record<number, PredictionFormValue>>({});
   const savedValuesRef = useRef<Record<number, PredictionFormValue>>({});
+  const [activeTab, setActiveTab] = useState<SimulationTab>("FIRST_PHASE");
   const [file, setFile] = useState<File | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
   const [isSavingPredictions, setIsSavingPredictions] = useState(false);
@@ -500,6 +519,43 @@ function PredictionsPage({ token }: { token: string }) {
     () => [...matches].sort((a, b) => new Date(a.kickoffAt).getTime() - new Date(b.kickoffAt).getTime()),
     [matches],
   );
+
+  const firstPhaseMatches = useMemo(
+    () => sorted.filter((match) => match.phase === "GROUP"),
+    [sorted],
+  );
+
+  const secondPhaseMatches = useMemo(
+    () => sorted.filter((match) => match.phase !== "GROUP"),
+    [sorted],
+  );
+
+  const visibleMatches = activeTab === "FIRST_PHASE" ? firstPhaseMatches : secondPhaseMatches;
+
+  const secondPhaseReferences = useMemo(() => {
+    if (activeTab !== "SECOND_PHASE") {
+      return [] as Match[];
+    }
+
+    const citedNumbers = new Set<number>();
+    const matchRefs = secondPhaseMatches;
+    const pattern = /jogo\s+(\d+)/gi;
+
+    for (const match of matchRefs) {
+      const text = `${match.homeTeam} ${match.awayTeam}`;
+      let found = pattern.exec(text);
+      while (found) {
+        const value = Number(found[1]);
+        if (!Number.isNaN(value)) {
+          citedNumbers.add(value);
+        }
+        found = pattern.exec(text);
+      }
+      pattern.lastIndex = 0;
+    }
+
+    return sorted.filter((match) => citedNumbers.has(match.order)).sort((a, b) => a.order - b.order);
+  }, [activeTab, secondPhaseMatches, sorted]);
 
   function updateField(matchId: number, field: "homeGuess" | "awayGuess", value: string) {
     setValues((current) => ({
@@ -642,7 +698,27 @@ function PredictionsPage({ token }: { token: string }) {
       <section className="card">
         <h2>Palpites por formulario</h2>
         <p className="section-copy">Preencha os palpites e salve no final.</p>
-        {sorted.map((match) => (
+
+        <div className="simulation-tabs" role="tablist" aria-label="Fases dos palpites">
+          <button
+            className={`phase-tab ${activeTab === "FIRST_PHASE" ? "phase-tab-active" : ""}`}
+            onClick={() => setActiveTab("FIRST_PHASE")}
+            role="tab"
+            aria-selected={activeTab === "FIRST_PHASE"}
+          >
+            1a Fase
+          </button>
+          <button
+            className={`phase-tab ${activeTab === "SECOND_PHASE" ? "phase-tab-active" : ""}`}
+            onClick={() => setActiveTab("SECOND_PHASE")}
+            role="tab"
+            aria-selected={activeTab === "SECOND_PHASE"}
+          >
+            2a Fase
+          </button>
+        </div>
+
+        {visibleMatches.map((match) => (
           <div className="prediction-row" key={match.id}>
             <span className="pred-team pred-home">{match.homeTeam}</span>
             <input
@@ -659,9 +735,24 @@ function PredictionsPage({ token }: { token: string }) {
               onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
             />
             <span className="pred-team pred-away">{match.awayTeam}</span>
-            <small>{new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</small>
+            <small>
+              Jogo {match.order} • {new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+            </small>
           </div>
         ))}
+
+        {activeTab === "SECOND_PHASE" && secondPhaseReferences.length > 0 && (
+          <div className="message" style={{ marginTop: 12 }}>
+            <strong>Referencias dos jogos citados:</strong>
+            <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+              {secondPhaseReferences.map((match) => (
+                <li key={`ref-${match.id}`}>
+                  Jogo {match.order}: {match.homeTeam} x {match.awayTeam}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <button onClick={savePredictions} disabled={isSavingPredictions}>
           {isSavingPredictions ? "Salvando..." : "Salvar palpites"}
         </button>
@@ -702,6 +793,7 @@ function SimulationPage({ token }: { token: string }) {
   const [isSavingPredictions, setIsSavingPredictions] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
   const [blankMatches, setBlankMatches] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useState<SimulationTab>("FIRST_PHASE");
 
   async function loadData() {
     const [matchesRes, predictionsRes] = await Promise.all([
@@ -766,22 +858,16 @@ function SimulationPage({ token }: { token: string }) {
   }
 
   async function savePredictions() {
-    const blankList = matches
-      .filter((m) => values[m.id]?.homeGuess === "" || values[m.id]?.awayGuess === "")
-      .map((m) => `${m.homeTeam} x ${m.awayTeam}`);
+    const payload = buildPredictionPayload(matches, values);
 
-    if (blankList.length > 0) {
+    if (payload.length === 0) {
       setToast({
         kind: "error",
-        title: "Palpites em branco",
-        message: "Preencha todos os palpites antes de salvar.",
-        changes: blankList.map((m) => ({ match: m, before: "", after: "sem palpite" })),
+        title: "Sem palpites para salvar",
+        message: "Preencha ao menos um jogo antes de salvar.",
       });
-      setBlankMatches(blankList.map((m) => `${m} - Palpite em branco`));
       return;
     }
-
-    const payload = buildPredictionPayload(matches, values);
 
     try {
       setIsSavingPredictions(true);
@@ -792,7 +878,10 @@ function SimulationPage({ token }: { token: string }) {
         .filter((m) => {
           const before = snapshotBefore[m.id];
           const after = values[m.id];
-          return before && after && (before.homeGuess !== after.homeGuess || before.awayGuess !== after.awayGuess);
+          if (!after || after.homeGuess === "" || after.awayGuess === "") {
+            return false;
+          }
+          return !before || before.homeGuess !== after.homeGuess || before.awayGuess !== after.awayGuess;
         })
         .map((m) => ({
           match: `${m.homeTeam} x ${m.awayTeam}`,
@@ -829,6 +918,9 @@ function SimulationPage({ token }: { token: string }) {
   const groupedMatches = useMemo(() => {
     const byGroup = new Map<string, Match[]>();
     for (const match of matches) {
+      if (match.phase !== "GROUP") {
+        continue;
+      }
       const groupName = match.groupName ?? "Outros";
       const items = byGroup.get(groupName) ?? [];
       items.push(match);
@@ -837,6 +929,46 @@ function SimulationPage({ token }: { token: string }) {
     return [...byGroup.entries()].sort(([groupA], [groupB]) => groupA.localeCompare(groupB, "pt-BR"));
   }, [matches]);
 
+  const knockoutMatches = useMemo(() => {
+    return matches
+      .filter((match) => match.phase !== "GROUP")
+      .sort((a, b) => a.order - b.order);
+  }, [matches]);
+
+  const firstPhasePredictionMatches = useMemo(
+    () => knockoutMatches.filter((match) => match.order >= 73 && match.order <= 88),
+    [knockoutMatches],
+  );
+
+  const secondPhasePredictionMatches = useMemo(() => knockoutMatches, [knockoutMatches]);
+
+  const displayByGame = useMemo(() => {
+    const byGame = new Map<number, SimulationBracketMatch>();
+
+    if (!simulation) {
+      return byGame;
+    }
+
+    for (const match of simulation.knockout.firstPhase.matches) {
+      byGame.set(match.gameNumber, match);
+    }
+
+    for (const round of simulation.knockout.secondPhase) {
+      for (const match of round.matches) {
+        byGame.set(match.gameNumber, match);
+      }
+    }
+
+    return byGame;
+  }, [simulation]);
+
+  const visibleKnockoutMatches = activeTab === "FIRST_PHASE" ? firstPhasePredictionMatches : secondPhasePredictionMatches;
+
+  const visibleKnockoutRounds =
+    activeTab === "SECOND_PHASE" && simulation
+      ? [simulation.knockout.firstPhase, ...simulation.knockout.secondPhase]
+      : [];
+
   return (
     <div className="page simulation-page">
       {toast && <Toast data={toast} onClose={() => setToast(null)} />}
@@ -844,7 +976,7 @@ function SimulationPage({ token }: { token: string }) {
       <section className="card">
         <h2>Simulador do mata-mata</h2>
         <p className="section-copy">
-          Ajuste os palpites da fase de grupos e veja imediatamente os classificados e o chaveamento previsto.
+          Ajuste os palpites da fase de grupos e do mata-mata para ver o chaveamento completo por fase.
         </p>
         <div className="toolbar">
           <button onClick={savePredictions} disabled={isSavingPredictions}>
@@ -859,94 +991,176 @@ function SimulationPage({ token }: { token: string }) {
         )}
       </section>
 
+      <div className="simulation-tabs" role="tablist" aria-label="Fases do mata-mata">
+        <button
+          className={`phase-tab ${activeTab === "FIRST_PHASE" ? "phase-tab-active" : ""}`}
+          onClick={() => setActiveTab("FIRST_PHASE")}
+          role="tab"
+          aria-selected={activeTab === "FIRST_PHASE"}
+        >
+          1a Fase
+        </button>
+        <button
+          className={`phase-tab ${activeTab === "SECOND_PHASE" ? "phase-tab-active" : ""}`}
+          onClick={() => setActiveTab("SECOND_PHASE")}
+          role="tab"
+          aria-selected={activeTab === "SECOND_PHASE"}
+        >
+          2a Fase
+        </button>
+      </div>
+
       <section className="simulation-grid">
-        <div className="card">
-          <h3>Palpites por grupo</h3>
-          {groupedMatches.map(([groupName, items]) => (
-            <div className="group-block" key={groupName}>
-              <h4>Grupo {groupName}</h4>
-              {items.map((match) => (
-                <div className="prediction-row" key={match.id}>
-                  <span className="pred-team pred-home">{match.homeTeam}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={values[match.id]?.homeGuess ?? ""}
-                    onChange={(e) => updateField(match.id, "homeGuess", e.target.value)}
-                  />
-                  <span className="pred-vs">x</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={values[match.id]?.awayGuess ?? ""}
-                    onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
-                  />
-                  <span className="pred-team pred-away">{match.awayTeam}</span>
-                  <small>{new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</small>
+        {activeTab === "FIRST_PHASE" ? (
+          <>
+            <div className="card">
+              <h3>Confrontos da fase de grupos</h3>
+              {groupedMatches.map(([groupName, items]) => (
+                <div className="group-block" key={groupName}>
+                  <h4>Grupo {groupName}</h4>
+                  {items.map((match) => (
+                    <div className="prediction-row" key={match.id}>
+                      <span className="pred-team pred-home">{match.homeTeam}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={values[match.id]?.homeGuess ?? ""}
+                        onChange={(e) => updateField(match.id, "homeGuess", e.target.value)}
+                      />
+                      <span className="pred-vs">x</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={values[match.id]?.awayGuess ?? ""}
+                        onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
+                      />
+                      <span className="pred-team pred-away">{match.awayTeam}</span>
+                      <small>{new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</small>
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
-          ))}
-        </div>
 
-        <div className="card">
-          <h3>Classificados e chaveamento</h3>
-          {simulation ? (
-            <div className="simulation-results">
-              {simulation.groups.map((group) => (
-                <section className="simulation-group-card" key={group.groupName}>
-                  <h4>Grupo {group.groupName}</h4>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>Time</th>
-                          <th>Pts</th>
-                          <th>SG</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {group.standings.map((row) => (
-                          <tr key={`${group.groupName}-${row.team}`} className={row.qualified ? "qualified-row" : undefined}>
-                            <td>{row.position}</td>
-                            <td>{row.team}</td>
-                            <td>{row.points}</td>
-                            <td>{row.goalDifference >= 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              ))}
+            <div className="card">
+              <h3>Tabelas da fase de grupos</h3>
+              {simulation ? (
+                <div className="simulation-results">
+                  {simulation.groups.map((group) => (
+                    <section className="simulation-group-card" key={group.groupName}>
+                      <h4>Grupo {group.groupName}</h4>
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>#</th>
+                              <th>Time</th>
+                              <th>Pts</th>
+                              <th>SG</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {group.standings.map((row) => (
+                              <tr key={`${group.groupName}-${row.team}`} className={row.qualified ? "qualified-row" : undefined}>
+                                <td>{row.position}</td>
+                                <td>{row.team}</td>
+                                <td>{row.points}</td>
+                                <td>{row.goalDifference >= 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <div className="message">
+                  {blankMatches.length > 0
+                    ? "Complete todos os palpites da fase de grupos para visualizar as tabelas."
+                    : "Aguardando simulacao..."}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="card">
+              <div className="knockout-prediction-list">
+                <h3>Palpites da 2a fase (jogos 73-104)</h3>
+                {visibleKnockoutMatches.length > 0 ? (
+                  visibleKnockoutMatches.map((match) => {
+                    const display = displayByGame.get(match.order);
+                    const homeTeam = display?.homeTeam ?? match.homeTeam;
+                    const awayTeam = display?.awayTeam ?? match.awayTeam;
 
-              <div className="bracket-grid">
-                {simulation.bracket.map((section) => (
-                  <section className="bracket-section" key={section.label}>
-                    <h4>{section.label}</h4>
-                    <div className="bracket-section-list">
-                      {section.matches.map((match) => (
-                        <article className="bracket-match" key={`${section.label}-${match.source}`}>
-                          <small>{match.source}</small>
-                          <strong>
-                            {match.homeTeam} x {match.awayTeam}
-                          </strong>
-                        </article>
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                    return (
+                      <div className="prediction-row" key={match.id}>
+                        <span className="pred-team pred-home">{homeTeam}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={values[match.id]?.homeGuess ?? ""}
+                          onChange={(e) => updateField(match.id, "homeGuess", e.target.value)}
+                        />
+                        <span className="pred-vs">x</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={values[match.id]?.awayGuess ?? ""}
+                          onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
+                        />
+                        <span className="pred-team pred-away">{awayTeam}</span>
+                        <small>
+                          Jogo {match.order} • {new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+                        </small>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="message">Nenhum jogo desta fase disponivel no cadastro de partidas.</div>
+                )}
               </div>
             </div>
-          ) : (
-            <div className="message">
-              {blankMatches.length > 0
-                ? "Complete todos os palpites da fase de grupos para visualizar o chaveamento."
-                : "Aguardando simulacao..."}
+
+            <div className="card">
+              <h3>Chaveamento completo do mata-mata</h3>
+              {simulation ? (
+                <div className="simulation-results">
+                  <div className="bracket-grid">
+                    {visibleKnockoutRounds.map((section) => (
+                      <section className="bracket-section" key={section.label}>
+                        <h4>{section.label}</h4>
+                        <div className="bracket-section-list">
+                          {section.matches.map((match) => (
+                            <article className="bracket-match" key={`${section.label}-${match.gameNumber}`}>
+                              <small>
+                                Jogo {match.gameNumber} • {match.dateLabel}
+                              </small>
+                              <strong>
+                                {match.homeTeam} x {match.awayTeam}
+                              </strong>
+                              <small>
+                                {match.homeSource} x {match.awaySource}
+                              </small>
+                              <small>{match.venue}</small>
+                            </article>
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="message">
+                  {blankMatches.length > 0
+                    ? "Complete todos os palpites da fase de grupos para visualizar o chaveamento."
+                    : "Aguardando simulacao..."}
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </section>
     </div>
   );

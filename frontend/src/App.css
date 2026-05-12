@@ -312,6 +312,46 @@ button:disabled {
   margin-top: 14px;
 }
 
+.simulation-tabs {
+  margin-top: 20px;
+  display: inline-flex;
+  gap: 8px;
+  padding: 6px;
+  background: rgba(11, 107, 63, 0.08);
+  border-radius: 999px;
+  border: 1px solid rgba(11, 107, 63, 0.14);
+}
+
+.phase-tab {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: transparent;
+  color: #1f3f2d;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.phase-tab:hover {
+  transform: none;
+  box-shadow: none;
+  background: rgba(11, 107, 63, 0.12);
+}
+
+.phase-tab-active {
+  background: linear-gradient(135deg, #0b6b3f, #169354);
+  color: #ffffff;
+}
+
+.knockout-prediction-list {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(8, 52, 32, 0.16);
+}
+
+.knockout-prediction-list h3 {
+  margin-bottom: 12px;
+}
+
 .simulation-results {
   display: grid;
   gap: 16px;

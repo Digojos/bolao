@@ -6,6 +6,8 @@ describe("matchesService simulation", () => {
     const matches = [
       {
         id: 1,
+        phase: "GROUP",
+        order: 1,
         groupName: "A",
         homeTeam: "Brasil",
         awayTeam: "Japao",
@@ -13,6 +15,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 2,
+        phase: "GROUP",
+        order: 2,
         groupName: "A",
         homeTeam: "Mexico",
         awayTeam: "Gana",
@@ -20,6 +24,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 3,
+        phase: "GROUP",
+        order: 3,
         groupName: "A",
         homeTeam: "Brasil",
         awayTeam: "Mexico",
@@ -27,6 +33,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 4,
+        phase: "GROUP",
+        order: 4,
         groupName: "A",
         homeTeam: "Japao",
         awayTeam: "Gana",
@@ -34,6 +42,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 5,
+        phase: "GROUP",
+        order: 5,
         groupName: "A",
         homeTeam: "Brasil",
         awayTeam: "Gana",
@@ -41,6 +51,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 6,
+        phase: "GROUP",
+        order: 6,
         groupName: "A",
         homeTeam: "Japao",
         awayTeam: "Mexico",
@@ -48,6 +60,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 7,
+        phase: "GROUP",
+        order: 7,
         groupName: "B",
         homeTeam: "Franca",
         awayTeam: "Chile",
@@ -55,6 +69,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 8,
+        phase: "GROUP",
+        order: 8,
         groupName: "B",
         homeTeam: "Alemanha",
         awayTeam: "Canada",
@@ -62,6 +78,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 9,
+        phase: "GROUP",
+        order: 9,
         groupName: "B",
         homeTeam: "Franca",
         awayTeam: "Alemanha",
@@ -69,6 +87,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 10,
+        phase: "GROUP",
+        order: 10,
         groupName: "B",
         homeTeam: "Chile",
         awayTeam: "Canada",
@@ -76,6 +96,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 11,
+        phase: "GROUP",
+        order: 11,
         groupName: "B",
         homeTeam: "Franca",
         awayTeam: "Canada",
@@ -83,6 +105,8 @@ describe("matchesService simulation", () => {
       },
       {
         id: 12,
+        phase: "GROUP",
+        order: 12,
         groupName: "B",
         homeTeam: "Chile",
         awayTeam: "Alemanha",
@@ -115,16 +139,195 @@ describe("matchesService simulation", () => {
     expect(result.groups[1]?.groupName).toBe("B");
     expect(result.groups[1]?.standings[0]?.team).toBe("Franca");
     expect(result.groups[1]?.standings[1]?.team).toBe("Alemanha");
-    expect(result.bracket).toHaveLength(1);
-    expect(result.bracket[0]?.matches[0]).toEqual({
-      homeTeam: "Brasil",
+    expect(result.knockout.firstPhase.matches).toHaveLength(16);
+    expect(result.knockout.firstPhase.matches[0]).toMatchObject({
+      gameNumber: 73,
+      homeTeam: "Gana",
       awayTeam: "Alemanha",
-      source: "A 1º x B 2º",
+      homeSource: "2o do Grupo A",
+      awaySource: "2o do Grupo B",
     });
-    expect(result.bracket[0]?.matches[1]).toEqual({
+    expect(result.knockout.firstPhase.matches[12]).toMatchObject({
+      gameNumber: 85,
       homeTeam: "Franca",
-      awayTeam: "Gana",
-      source: "B 1º x A 2º",
     });
+    expect(result.knockout.secondPhase[0]?.matches[0]).toMatchObject({
+      gameNumber: 89,
+      homeSource: "Vencedor do jogo 74",
+      awaySource: "Vencedor do jogo 77",
+    });
+  });
+
+  it("deve usar apenas os 8 melhores terceiros colocados para preencher os jogos elegiveis", () => {
+    const matches = Array.from({ length: 12 }, (_, index) => {
+      const groupName = String.fromCharCode(65 + index);
+      const base = index * 6;
+
+      return [
+        {
+          id: base + 1,
+          phase: "GROUP" as const,
+          order: base + 1,
+          groupName,
+          homeTeam: `${groupName}-1`,
+          awayTeam: `${groupName}-2`,
+          kickoffAt: new Date("2026-06-11T19:00:00Z"),
+        },
+        {
+          id: base + 2,
+          phase: "GROUP" as const,
+          order: base + 2,
+          groupName,
+          homeTeam: `${groupName}-3`,
+          awayTeam: `${groupName}-4`,
+          kickoffAt: new Date("2026-06-11T22:00:00Z"),
+        },
+        {
+          id: base + 3,
+          phase: "GROUP" as const,
+          order: base + 3,
+          groupName,
+          homeTeam: `${groupName}-1`,
+          awayTeam: `${groupName}-3`,
+          kickoffAt: new Date("2026-06-15T19:00:00Z"),
+        },
+        {
+          id: base + 4,
+          phase: "GROUP" as const,
+          order: base + 4,
+          groupName,
+          homeTeam: `${groupName}-2`,
+          awayTeam: `${groupName}-4`,
+          kickoffAt: new Date("2026-06-15T22:00:00Z"),
+        },
+        {
+          id: base + 5,
+          phase: "GROUP" as const,
+          order: base + 5,
+          groupName,
+          homeTeam: `${groupName}-1`,
+          awayTeam: `${groupName}-4`,
+          kickoffAt: new Date("2026-06-20T19:00:00Z"),
+        },
+        {
+          id: base + 6,
+          phase: "GROUP" as const,
+          order: base + 6,
+          groupName,
+          homeTeam: `${groupName}-2`,
+          awayTeam: `${groupName}-3`,
+          kickoffAt: new Date("2026-06-20T19:00:00Z"),
+        },
+      ];
+    }).flat();
+
+    const thirdScores = [
+      { group: "A", goalsFor: 5, goalsAgainst: 4 },
+      { group: "B", goalsFor: 5, goalsAgainst: 3 },
+      { group: "C", goalsFor: 4, goalsAgainst: 3 },
+      { group: "D", goalsFor: 4, goalsAgainst: 4 },
+      { group: "E", goalsFor: 3, goalsAgainst: 3 },
+      { group: "F", goalsFor: 3, goalsAgainst: 4 },
+      { group: "G", goalsFor: 2, goalsAgainst: 3 },
+      { group: "H", goalsFor: 2, goalsAgainst: 4 },
+      { group: "I", goalsFor: 1, goalsAgainst: 3 },
+      { group: "J", goalsFor: 1, goalsAgainst: 4 },
+      { group: "K", goalsFor: 0, goalsAgainst: 3 },
+      { group: "L", goalsFor: 0, goalsAgainst: 4 },
+    ];
+
+    const predictions = thirdScores.flatMap((item, index) => {
+      const base = index * 6;
+      return [
+        { matchId: base + 1, homeGuess: 1, awayGuess: 0 },
+        { matchId: base + 2, homeGuess: 1, awayGuess: 0 },
+        { matchId: base + 3, homeGuess: 1, awayGuess: 0 },
+        { matchId: base + 4, homeGuess: 1, awayGuess: 0 },
+        { matchId: base + 5, homeGuess: 1, awayGuess: 0 },
+        { matchId: base + 6, homeGuess: item.goalsAgainst, awayGuess: item.goalsFor },
+      ];
+    });
+
+    const result = buildSimulationData(matches, predictions);
+    const referencedThirds = result.knockout.firstPhase.matches
+      .map((match) => match.awaySource)
+      .filter((source) => source.startsWith("3o do Grupo "))
+      .map((source) => source.replace("3o do Grupo ", ""))
+      .sort();
+
+    expect(referencedThirds).toEqual(["A", "B", "C", "D", "E", "F", "G", "H"]);
+  });
+
+  it("deve usar o ranking fifa como ultimo desempate", () => {
+    const matches = [
+      {
+        id: 1,
+        phase: "GROUP" as const,
+        order: 1,
+        groupName: "A",
+        homeTeam: "Brasil",
+        awayTeam: "Japao",
+        kickoffAt: new Date("2026-06-11T19:00:00Z"),
+      },
+      {
+        id: 2,
+        phase: "GROUP" as const,
+        order: 2,
+        groupName: "A",
+        homeTeam: "Mexico",
+        awayTeam: "Gana",
+        kickoffAt: new Date("2026-06-11T22:00:00Z"),
+      },
+      {
+        id: 3,
+        phase: "GROUP" as const,
+        order: 3,
+        groupName: "A",
+        homeTeam: "Brasil",
+        awayTeam: "Mexico",
+        kickoffAt: new Date("2026-06-15T19:00:00Z"),
+      },
+      {
+        id: 4,
+        phase: "GROUP" as const,
+        order: 4,
+        groupName: "A",
+        homeTeam: "Japao",
+        awayTeam: "Gana",
+        kickoffAt: new Date("2026-06-15T22:00:00Z"),
+      },
+      {
+        id: 5,
+        phase: "GROUP" as const,
+        order: 5,
+        groupName: "A",
+        homeTeam: "Brasil",
+        awayTeam: "Gana",
+        kickoffAt: new Date("2026-06-20T19:00:00Z"),
+      },
+      {
+        id: 6,
+        phase: "GROUP" as const,
+        order: 6,
+        groupName: "A",
+        homeTeam: "Japao",
+        awayTeam: "Mexico",
+        kickoffAt: new Date("2026-06-20T19:00:00Z"),
+      },
+    ];
+
+    const predictions = [
+      { matchId: 1, homeGuess: 1, awayGuess: 0 },
+      { matchId: 2, homeGuess: 1, awayGuess: 0 },
+      { matchId: 3, homeGuess: 0, awayGuess: 1 },
+      { matchId: 4, homeGuess: 0, awayGuess: 1 },
+      { matchId: 5, homeGuess: 1, awayGuess: 0 },
+      { matchId: 6, homeGuess: 1, awayGuess: 0 },
+    ];
+
+    const result = buildSimulationData(matches, predictions);
+
+    expect(result.groups[0]?.standings[1]?.team).toBe("Mexico");
+    expect(result.groups[0]?.standings[2]?.team).toBe("Japao");
   });
 });
