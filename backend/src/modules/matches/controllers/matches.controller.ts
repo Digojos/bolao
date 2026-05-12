@@ -29,6 +29,7 @@ const simulationPredictionSchema = z.object({
   matchId: z.number().int().positive(),
   homeGuess: z.number().int().min(0),
   awayGuess: z.number().int().min(0),
+  winnerPick: z.enum(["HOME", "AWAY"]).optional(),
 });
 
 const simulationSchema = z.object({

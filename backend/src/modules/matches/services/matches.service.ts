@@ -8,6 +8,7 @@ type SimulationPrediction = {
   matchId: number;
   homeGuess: number;
   awayGuess: number;
+  winnerPick?: "HOME" | "AWAY";
 };
 
 type SimulationMatch = {
@@ -138,17 +139,35 @@ function resolveOutcome(game: KnockoutGame, predictionsByMatchId: Map<number, Si
     return null;
   }
 
-  if (prediction.homeGuess >= prediction.awayGuess) {
+  if (prediction.homeGuess > prediction.awayGuess) {
     return {
       winner: game.homeTeam,
       loser: game.awayTeam,
     };
   }
 
-  return {
-    winner: game.awayTeam,
-    loser: game.homeTeam,
-  };
+  if (prediction.homeGuess < prediction.awayGuess) {
+    return {
+      winner: game.awayTeam,
+      loser: game.homeTeam,
+    };
+  }
+
+  if (prediction.winnerPick === "HOME") {
+    return {
+      winner: game.homeTeam,
+      loser: game.awayTeam,
+    };
+  }
+
+  if (prediction.winnerPick === "AWAY") {
+    return {
+      winner: game.awayTeam,
+      loser: game.homeTeam,
+    };
+  }
+
+  return null;
 }
 
 function createThirdPlacedSorter(resolveRanking: RankingResolver) {

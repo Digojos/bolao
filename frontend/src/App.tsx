@@ -35,6 +35,7 @@ type RankingRow = {
 type PredictionFormValue = {
   homeGuess: string;
   awayGuess: string;
+  winnerPick?: "HOME" | "AWAY" | "";
 };
 
 type PredictionRow = {
@@ -112,13 +113,14 @@ function buildInitialPredictionValues(matchRows: Match[], predictionRows: Predic
   const initialValues: Record<number, PredictionFormValue> = {};
 
   for (const match of matchRows) {
-    initialValues[match.id] = { homeGuess: "", awayGuess: "" };
+    initialValues[match.id] = { homeGuess: "", awayGuess: "", winnerPick: "" };
   }
 
   for (const prediction of predictionRows) {
     initialValues[prediction.matchId] = {
       homeGuess: String(prediction.homeGuess),
       awayGuess: String(prediction.awayGuess),
+      winnerPick: "",
     };
   }
 
@@ -136,6 +138,35 @@ function buildPredictionPayload(matches: Match[], values: Record<number, Predict
       homeGuess: Number(values[match.id].homeGuess),
       awayGuess: Number(values[match.id].awayGuess),
     }));
+}
+
+function buildSimulationPredictionPayload(matches: Match[], values: Record<number, PredictionFormValue>) {
+  return matches
+    .filter((match) => {
+      const current = values[match.id];
+      return Boolean(current && current.homeGuess !== "" && current.awayGuess !== "");
+    })
+    .map((match) => {
+      const current = values[match.id];
+      const homeGuess = Number(current.homeGuess);
+      const awayGuess = Number(current.awayGuess);
+      const payload: {
+        matchId: number;
+        homeGuess: number;
+        awayGuess: number;
+        winnerPick?: "HOME" | "AWAY";
+      } = {
+        matchId: match.id,
+        homeGuess,
+        awayGuess,
+      };
+
+      if (match.phase !== "GROUP" && homeGuess === awayGuess && (current.winnerPick === "HOME" || current.winnerPick === "AWAY")) {
+        payload.winnerPick = current.winnerPick;
+      }
+
+      return payload;
+    });
 }
 
 function normalizeTeamName(team: string) {
@@ -1029,6 +1060,8 @@ function SimulationPage({ token }: { token: string }) {
   const [activeTab, setActiveTab] = useState<SimulationTab>("FIRST_PHASE");
   const [showGroupTables, setShowGroupTables] = useState(true);
   const [knockoutViewMode, setKnockoutViewMode] = useState<KnockoutViewMode>("LIST");
+  const [isBracketFullscreen, setIsBracketFullscreen] = useState(false);
+  const bracketFullscreenRef = useRef<HTMLDivElement | null>(null);
 
   async function loadData() {
     const [matchesRes, predictionsRes] = await Promise.all([
@@ -1058,7 +1091,7 @@ function SimulationPage({ token }: { token: string }) {
 
     const timer = window.setTimeout(() => {
       api(token)
-        .post("/matches/simulation", { predictions: buildPredictionPayload(matches, values) })
+        .post("/matches/simulation", { predictions: buildSimulationPredictionPayload(matches, values) })
         .then((response) => {
           setSimulation(response.data as SimulationResponse);
           setBlankMatches([]);
@@ -1083,11 +1116,30 @@ function SimulationPage({ token }: { token: string }) {
   }, [matches, token, values]);
 
   function updateField(matchId: number, field: "homeGuess" | "awayGuess", value: string) {
+    setValues((current) => {
+      const next = {
+        ...(current[matchId] ?? { homeGuess: "", awayGuess: "", winnerPick: "" }),
+        [field]: value,
+      };
+
+      const hasBoth = next.homeGuess !== "" && next.awayGuess !== "";
+      if (hasBoth && Number(next.homeGuess) !== Number(next.awayGuess)) {
+        next.winnerPick = "";
+      }
+
+      return {
+        ...current,
+        [matchId]: next,
+      };
+    });
+  }
+
+  function updateWinnerPick(matchId: number, value: "HOME" | "AWAY" | "") {
     setValues((current) => ({
       ...current,
       [matchId]: {
-        ...(current[matchId] ?? { homeGuess: "", awayGuess: "" }),
-        [field]: value,
+        ...(current[matchId] ?? { homeGuess: "", awayGuess: "", winnerPick: "" }),
+        winnerPick: value,
       },
     }));
   }
@@ -1210,6 +1262,37 @@ function SimulationPage({ token }: { token: string }) {
     const allRounds = [simulation.knockout.firstPhase, ...simulation.knockout.secondPhase];
     return { bracketRounds: [...allRounds].sort((a, b) => b.matches.length - a.matches.length) };
   }, [simulation]);
+
+  useEffect(() => {
+    const syncFullscreenState = () => {
+      const bracketEl = bracketFullscreenRef.current;
+      const fullscreenEl = document.fullscreenElement;
+      setIsBracketFullscreen(Boolean(bracketEl && fullscreenEl && (fullscreenEl === bracketEl || bracketEl.contains(fullscreenEl))));
+    };
+
+    document.addEventListener("fullscreenchange", syncFullscreenState);
+    syncFullscreenState();
+
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreenState);
+    };
+  }, []);
+
+  async function toggleBracketFullscreen() {
+    const bracketEl = bracketFullscreenRef.current;
+    if (!bracketEl) return;
+
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+
+      await bracketEl.requestFullscreen();
+    } catch {
+      setToast({ kind: "error", title: "Tela cheia indisponivel", message: "Nao foi possivel ativar a visualizacao em tela cheia neste navegador." });
+    }
+  }
 
   return (
     <div className="page simulation-page">
@@ -1369,6 +1452,9 @@ function SimulationPage({ token }: { token: string }) {
                       const display = displayByGame.get(match.order);
                       const homeTeam = display?.homeTeam ?? match.homeTeam;
                       const awayTeam = display?.awayTeam ?? match.awayTeam;
+                      const current = values[match.id];
+                      const hasBothScores = current?.homeGuess !== "" && current?.awayGuess !== "";
+                      const isTie = hasBothScores && Number(current.homeGuess) === Number(current.awayGuess);
 
                       return (
                         <div className="prediction-row" key={match.id}>
@@ -1383,10 +1469,21 @@ function SimulationPage({ token }: { token: string }) {
                           <input
                             type="number"
                             min={0}
-                            value={values[match.id]?.awayGuess ?? ""}
+                            value={current?.awayGuess ?? ""}
                             onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
                           />
                           <span className="pred-team pred-away">{awayTeam}</span>
+                          {isTie && (
+                            <select
+                              className="tie-break-select"
+                              value={current?.winnerPick ?? ""}
+                              onChange={(e) => updateWinnerPick(match.id, e.target.value as "HOME" | "AWAY" | "")}
+                            >
+                              <option value="">Quem avanca?</option>
+                              <option value="HOME">{homeTeam}</option>
+                              <option value="AWAY">{awayTeam}</option>
+                            </select>
+                          )}
                         </div>
                       );
                     })
@@ -1440,8 +1537,13 @@ function SimulationPage({ token }: { token: string }) {
 
       {/* Bracket visual — fora do section-grid para ter largura total */}
       {activeTab === "SECOND_PHASE" && knockoutViewMode === "VISUAL" && (
-        <div className="card card-bracket-visual">
-          <h3>Chaveamento completo do mata-mata</h3>
+        <div ref={bracketFullscreenRef} className={`card card-bracket-visual ${isBracketFullscreen ? "card-bracket-fullscreen" : ""}`}>
+          <div className="bracket-visual-header">
+            <h3>Chaveamento completo do mata-mata</h3>
+            <button type="button" onClick={toggleBracketFullscreen}>
+              {isBracketFullscreen ? "Sair da tela cheia" : "Tela cheia"}
+            </button>
+          </div>
           {simulation ? (
             <BracketVisual rounds={visualBracketColumns.bracketRounds} />
           ) : (

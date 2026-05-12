@@ -330,4 +330,54 @@ describe("matchesService simulation", () => {
     expect(result.groups[0]?.standings[1]?.team).toBe("Mexico");
     expect(result.groups[0]?.standings[2]?.team).toBe("Japao");
   });
+
+  it("deve exigir indicacao de vencedor em empate no mata-mata para avancar no chaveamento", () => {
+    const groupMatches = [
+      { id: 1, phase: "GROUP" as const, order: 1, groupName: "A", homeTeam: "Brasil", awayTeam: "Japao", kickoffAt: new Date("2026-06-11T19:00:00Z") },
+      { id: 2, phase: "GROUP" as const, order: 2, groupName: "A", homeTeam: "Mexico", awayTeam: "Gana", kickoffAt: new Date("2026-06-11T22:00:00Z") },
+      { id: 3, phase: "GROUP" as const, order: 3, groupName: "A", homeTeam: "Brasil", awayTeam: "Mexico", kickoffAt: new Date("2026-06-15T19:00:00Z") },
+      { id: 4, phase: "GROUP" as const, order: 4, groupName: "A", homeTeam: "Japao", awayTeam: "Gana", kickoffAt: new Date("2026-06-15T22:00:00Z") },
+      { id: 5, phase: "GROUP" as const, order: 5, groupName: "A", homeTeam: "Brasil", awayTeam: "Gana", kickoffAt: new Date("2026-06-20T19:00:00Z") },
+      { id: 6, phase: "GROUP" as const, order: 6, groupName: "A", homeTeam: "Japao", awayTeam: "Mexico", kickoffAt: new Date("2026-06-20T19:00:00Z") },
+      { id: 7, phase: "GROUP" as const, order: 7, groupName: "B", homeTeam: "Franca", awayTeam: "Chile", kickoffAt: new Date("2026-06-11T19:00:00Z") },
+      { id: 8, phase: "GROUP" as const, order: 8, groupName: "B", homeTeam: "Alemanha", awayTeam: "Canada", kickoffAt: new Date("2026-06-11T22:00:00Z") },
+      { id: 9, phase: "GROUP" as const, order: 9, groupName: "B", homeTeam: "Franca", awayTeam: "Alemanha", kickoffAt: new Date("2026-06-15T19:00:00Z") },
+      { id: 10, phase: "GROUP" as const, order: 10, groupName: "B", homeTeam: "Chile", awayTeam: "Canada", kickoffAt: new Date("2026-06-15T22:00:00Z") },
+      { id: 11, phase: "GROUP" as const, order: 11, groupName: "B", homeTeam: "Franca", awayTeam: "Canada", kickoffAt: new Date("2026-06-20T19:00:00Z") },
+      { id: 12, phase: "GROUP" as const, order: 12, groupName: "B", homeTeam: "Chile", awayTeam: "Alemanha", kickoffAt: new Date("2026-06-20T19:00:00Z") },
+    ];
+
+    const knockoutMatches = [
+      { id: 101, phase: "ROUND_OF_16" as const, order: 73, groupName: null, homeTeam: "", awayTeam: "", kickoffAt: new Date("2026-06-28T19:00:00Z") },
+      { id: 102, phase: "ROUND_OF_16" as const, order: 75, groupName: null, homeTeam: "", awayTeam: "", kickoffAt: new Date("2026-06-29T19:00:00Z") },
+      { id: 103, phase: "ROUND_OF_16" as const, order: 90, groupName: null, homeTeam: "", awayTeam: "", kickoffAt: new Date("2026-07-04T19:00:00Z") },
+    ];
+
+    const predictionsBase = [
+      { matchId: 1, homeGuess: 2, awayGuess: 0 },
+      { matchId: 2, homeGuess: 1, awayGuess: 1 },
+      { matchId: 3, homeGuess: 1, awayGuess: 0 },
+      { matchId: 4, homeGuess: 0, awayGuess: 2 },
+      { matchId: 5, homeGuess: 3, awayGuess: 1 },
+      { matchId: 6, homeGuess: 1, awayGuess: 1 },
+      { matchId: 7, homeGuess: 1, awayGuess: 0 },
+      { matchId: 8, homeGuess: 2, awayGuess: 1 },
+      { matchId: 9, homeGuess: 1, awayGuess: 1 },
+      { matchId: 10, homeGuess: 0, awayGuess: 1 },
+      { matchId: 11, homeGuess: 2, awayGuess: 0 },
+      { matchId: 12, homeGuess: 1, awayGuess: 2 },
+      { matchId: 101, homeGuess: 1, awayGuess: 1 },
+    ];
+
+    const resultWithoutWinner = buildSimulationData([...groupMatches, ...knockoutMatches], predictionsBase);
+    const game90WithoutWinner = resultWithoutWinner.knockout.secondPhase[0]?.matches.find((item) => item.gameNumber === 90);
+    expect(game90WithoutWinner?.homeTeam).toBe("Vencedor do jogo 73");
+
+    const resultWithWinner = buildSimulationData([...groupMatches, ...knockoutMatches], [
+      ...predictionsBase,
+      { matchId: 101, homeGuess: 1, awayGuess: 1, winnerPick: "AWAY" as const },
+    ]);
+    const game90WithWinner = resultWithWinner.knockout.secondPhase[0]?.matches.find((item) => item.gameNumber === 90);
+    expect(game90WithWinner?.homeTeam).toBe("Alemanha");
+  });
 });
