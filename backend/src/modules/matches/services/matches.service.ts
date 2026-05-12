@@ -8,7 +8,7 @@ type SimulationPrediction = {
   matchId: number;
   homeGuess: number;
   awayGuess: number;
-  winnerPick?: "HOME" | "AWAY";
+  winnerPick?: "HOME" | "AWAY" | undefined;
 };
 
 type SimulationMatch = {
@@ -19,6 +19,10 @@ type SimulationMatch = {
   homeTeam: string;
   awayTeam: string;
   kickoffAt: Date;
+  homeYellowCards?: number | null;
+  awayYellowCards?: number | null;
+  homeRedCards?: number | null;
+  awayRedCards?: number | null;
 };
 
 type TeamStats = {
@@ -30,6 +34,9 @@ type TeamStats = {
   goalsFor: number;
   goalsAgainst: number;
   points: number;
+  yellowCards: number;
+  redCards: number;
+  fairPlayPoints: number;
 };
 
 function createTeamStats(team: string): TeamStats {
@@ -42,6 +49,9 @@ function createTeamStats(team: string): TeamStats {
     goalsFor: 0,
     goalsAgainst: 0,
     points: 0,
+    yellowCards: 0,
+    redCards: 0,
+    fairPlayPoints: 0,
   };
 }
 
@@ -50,6 +60,7 @@ function createStandingSorter(resolveRanking: RankingResolver) {
     b.points - a.points ||
     (b.goalsFor - b.goalsAgainst) - (a.goalsFor - a.goalsAgainst) ||
     b.goalsFor - a.goalsFor ||
+    a.fairPlayPoints - b.fairPlayPoints ||
     resolveRanking(a.team) - resolveRanking(b.team) ||
     a.team.localeCompare(b.team, "pt-BR")
   );
@@ -649,6 +660,20 @@ function buildSimulationData(
     away.goalsFor += prediction.awayGuess;
     away.goalsAgainst += prediction.homeGuess;
 
+    const homeYellowCards = match.homeYellowCards ?? 0;
+    const awayYellowCards = match.awayYellowCards ?? 0;
+    const homeRedCards = match.homeRedCards ?? 0;
+    const awayRedCards = match.awayRedCards ?? 0;
+
+    home.yellowCards += homeYellowCards;
+    away.yellowCards += awayYellowCards;
+    home.redCards += homeRedCards;
+    away.redCards += awayRedCards;
+
+    // Fair Play simplificado: menos pontos é melhor (amarelo=1, vermelho=3).
+    home.fairPlayPoints += homeYellowCards + homeRedCards * 3;
+    away.fairPlayPoints += awayYellowCards + awayRedCards * 3;
+
     if (prediction.homeGuess > prediction.awayGuess) {
       home.won += 1;
       home.points += 3;
@@ -742,6 +767,34 @@ export const matchesService = {
     return matchesRepository.list();
   },
 
+  async canUpdateResult(matchId: number) {
+    const match = await matchesRepository.findById(matchId);
+    if (!match) {
+      return {
+        allowed: false,
+        message: "Partida nao encontrada.",
+      };
+    }
+
+    if (match.phase === "GROUP") {
+      return { allowed: true as const };
+    }
+
+    const groupMatches = await matchesRepository.listGroupMatches();
+    const hasPendingGroupMatch = groupMatches.some(
+      (groupMatch) => groupMatch.homeScore === null || groupMatch.awayScore === null,
+    );
+
+    if (hasPendingGroupMatch) {
+      return {
+        allowed: false,
+        message: "A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.",
+      };
+    }
+
+    return { allowed: true as const };
+  },
+
   async simulate(userId: string, predictions?: SimulationPrediction[]) {
     const matches = (await matchesRepository.list()) as SimulationMatch[];
     const userPredictions = predictions ?? ((await predictionsRepository.listByUser(userId)) as SimulationPrediction[]);
@@ -753,6 +806,27 @@ export const matchesService = {
       rankingByTeam.get(normalizeTeamName(team)) ?? getFifaRankingPosition(team);
 
     return buildSimulationData(matches, userPredictions, resolveRanking);
+  },
+
+  async simulateOfficial() {
+    const matches = (await matchesRepository.list()) as Array<SimulationMatch & { homeScore: number | null; awayScore: number | null }>;
+
+    const officialPredictions: SimulationPrediction[] = matches
+      .filter((match) => match.homeScore !== null && match.awayScore !== null)
+      .map((match) => ({
+        matchId: match.id,
+        homeGuess: match.homeScore!,
+        awayGuess: match.awayScore!,
+      }));
+
+    const teams = await teamsRepository.listFifaRankings();
+    const rankingByTeam = new Map<string, number>(
+      teams.map((team: { normalizedName: string; fifaRanking: number }) => [team.normalizedName, team.fifaRanking]),
+    );
+    const resolveRanking: RankingResolver = (team: string) =>
+      rankingByTeam.get(normalizeTeamName(team)) ?? getFifaRankingPosition(team);
+
+    return buildSimulationData(matches, officialPredictions, resolveRanking);
   },
 
   create(data: {
@@ -770,11 +844,19 @@ export const matchesService = {
     matchId: number;
     homeScore: number;
     awayScore: number;
+    homeYellowCards?: number | null | undefined;
+    awayYellowCards?: number | null | undefined;
+    homeRedCards?: number | null | undefined;
+    awayRedCards?: number | null | undefined;
     adminId: string;
   }) {
     const match = await matchesRepository.updateResult(input.matchId, {
       homeScore: input.homeScore,
       awayScore: input.awayScore,
+      ...(input.homeYellowCards !== undefined ? { homeYellowCards: input.homeYellowCards } : {}),
+      ...(input.awayYellowCards !== undefined ? { awayYellowCards: input.awayYellowCards } : {}),
+      ...(input.homeRedCards !== undefined ? { homeRedCards: input.homeRedCards } : {}),
+      ...(input.awayRedCards !== undefined ? { awayRedCards: input.awayRedCards } : {}),
     });
 
     await matchesRepository.createAuditLog({
@@ -782,7 +864,14 @@ export const matchesService = {
       action: "UPDATE_RESULT",
       entity: "MATCH",
       entityId: String(match.id),
-      payload: JSON.stringify({ homeScore: input.homeScore, awayScore: input.awayScore }),
+      payload: JSON.stringify({
+        homeScore: input.homeScore,
+        awayScore: input.awayScore,
+        homeYellowCards: input.homeYellowCards,
+        awayYellowCards: input.awayYellowCards,
+        homeRedCards: input.homeRedCards,
+        awayRedCards: input.awayRedCards,
+      }),
     });
 
     await rankingService.recalculateScoresForMatch(match.id);

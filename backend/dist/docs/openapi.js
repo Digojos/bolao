@@ -85,6 +85,10 @@ exports.openApiDocument = {
                 properties: {
                     homeScore: { type: "integer", minimum: 0 },
                     awayScore: { type: "integer", minimum: 0 },
+                    homeYellowCards: { type: "integer", minimum: 0, nullable: true },
+                    awayYellowCards: { type: "integer", minimum: 0, nullable: true },
+                    homeRedCards: { type: "integer", minimum: 0, nullable: true },
+                    awayRedCards: { type: "integer", minimum: 0, nullable: true },
                 },
             },
             PredictionsBulkRequest: {
@@ -258,6 +262,17 @@ exports.openApiDocument = {
                         schema: { type: "integer", minimum: 1 },
                     },
                 ],
+                "/matches/official-simulation": {
+                    get: {
+                        tags: ["Matches"],
+                        summary: "Simulacao oficial com base nos resultados reais cadastrados",
+                        security: [{ bearerAuth: [] }],
+                        responses: {
+                            "200": { description: "Simulacao oficial retornada com sucesso" },
+                            "401": { description: "Nao autenticado" },
+                        },
+                    },
+                },
                 requestBody: {
                     required: true,
                     content: {

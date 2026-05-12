@@ -1,6 +1,10 @@
 import { prisma } from "../../../lib/prisma";
 
 export const matchesRepository = {
+  findById(matchId: number) {
+    return prisma.match.findUnique({ where: { id: matchId } });
+  },
+
   list() {
     return prisma.match.findMany({
       orderBy: [{ phase: "asc" }, { groupName: "asc" }, { order: "asc" }, { kickoffAt: "asc" }],
@@ -34,7 +38,17 @@ export const matchesRepository = {
     });
   },
 
-  updateResult(matchId: number, data: { homeScore: number; awayScore: number }) {
+  updateResult(
+    matchId: number,
+    data: {
+      homeScore: number;
+      awayScore: number;
+      homeYellowCards?: number | null;
+      awayYellowCards?: number | null;
+      homeRedCards?: number | null;
+      awayRedCards?: number | null;
+    },
+  ) {
     return prisma.match.update({
       where: { id: matchId },
       data,

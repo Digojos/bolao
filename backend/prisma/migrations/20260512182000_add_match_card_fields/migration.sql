@@ -1,0 +1,5 @@
+ALTER TABLE `Match`
+  ADD COLUMN `homeYellowCards` INTEGER NULL,
+  ADD COLUMN `awayYellowCards` INTEGER NULL,
+  ADD COLUMN `homeRedCards` INTEGER NULL,
+  ADD COLUMN `awayRedCards` INTEGER NULL;

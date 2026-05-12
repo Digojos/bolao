@@ -22,6 +22,10 @@ type Match = {
   kickoffAt: string;
   homeScore: number | null;
   awayScore: number | null;
+  homeYellowCards: number | null;
+  awayYellowCards: number | null;
+  homeRedCards: number | null;
+  awayRedCards: number | null;
 };
 
 type RankingRow = {
@@ -1669,21 +1673,199 @@ function RankingPage({ token }: { token: string }) {
 
 function AdminResultsPage({ token, user }: { token: string; user: User }) {
   const [matches, setMatches] = useState<Match[]>([]);
+  const [officialSimulation, setOfficialSimulation] = useState<SimulationResponse | null>(null);
+  const [activeTab, setActiveTab] = useState<SimulationTab>("FIRST_PHASE");
+  const [drafts, setDrafts] = useState<Record<number, {
+    home: string;
+    away: string;
+    homeYellow: string;
+    awayYellow: string;
+    homeRed: string;
+    awayRed: string;
+  }>>({});
+  const savedDraftsRef = useRef<Record<number, {
+    home: string;
+    away: string;
+    homeYellow: string;
+    awayYellow: string;
+    homeRed: string;
+    awayRed: string;
+  }>>({});
   const [message, setMessage] = useState("");
 
+  function toDraft(match: Match) {
+    return {
+      home: match.homeScore === null ? "" : String(match.homeScore),
+      away: match.awayScore === null ? "" : String(match.awayScore),
+      homeYellow: match.homeYellowCards === null ? "" : String(match.homeYellowCards),
+      awayYellow: match.awayYellowCards === null ? "" : String(match.awayYellowCards),
+      homeRed: match.homeRedCards === null ? "" : String(match.homeRedCards),
+      awayRed: match.awayRedCards === null ? "" : String(match.awayRedCards),
+    };
+  }
+
+  async function refreshOfficialSimulation() {
+    const response = await api(token).get("/matches/official-simulation");
+    setOfficialSimulation(response.data as SimulationResponse);
+  }
+
   useEffect(() => {
-    api(token)
-      .get("/matches")
-      .then((response) => setMatches(response.data.matches))
-      .catch(() => setMatches([]));
+    Promise.all([
+      api(token).get("/matches"),
+      api(token).get("/matches/official-simulation"),
+    ])
+      .then(([matchesResponse, simulationResponse]) => {
+        const matchRows = matchesResponse.data.matches as Match[];
+        const nextDrafts = Object.fromEntries(matchRows.map((match) => [match.id, toDraft(match)]));
+
+        setMatches(matchRows);
+        setDrafts(nextDrafts);
+        savedDraftsRef.current = nextDrafts;
+        setOfficialSimulation(simulationResponse.data as SimulationResponse);
+      })
+      .catch(() => {
+        setMatches([]);
+        setOfficialSimulation(null);
+      });
   }, [token]);
 
-  async function saveResult(matchId: number, homeScore: number, awayScore: number) {
+  const visibleMatches = useMemo(() => {
+    if (activeTab === "FIRST_PHASE") {
+      return matches.filter((match) => match.phase === "GROUP");
+    }
+    return matches.filter((match) => match.phase !== "GROUP");
+  }, [activeTab, matches]);
+
+  const officialKnockoutTeamsByOrder = useMemo(() => {
+    const map = new Map<number, { homeTeam: string; awayTeam: string }>();
+    if (!officialSimulation) {
+      return map;
+    }
+
+    const allRounds = [officialSimulation.knockout.firstPhase, ...officialSimulation.knockout.secondPhase];
+    for (const round of allRounds) {
+      for (const match of round.matches) {
+        map.set(match.gameNumber, {
+          homeTeam: match.homeTeam,
+          awayTeam: match.awayTeam,
+        });
+      }
+    }
+
+    return map;
+  }, [officialSimulation]);
+
+  const isFirstPhaseCompleted = useMemo(
+    () => matches.filter((match) => match.phase === "GROUP").every((match) => match.homeScore !== null && match.awayScore !== null),
+    [matches],
+  );
+
+  const isSecondPhaseLocked = activeTab === "SECOND_PHASE" && !isFirstPhaseCompleted;
+
+  async function saveResult(
+    matchId: number,
+    draft: {
+      home: string;
+      away: string;
+      homeYellow: string;
+      awayYellow: string;
+      homeRed: string;
+      awayRed: string;
+    },
+    options?: { refreshSimulation?: boolean },
+  ) {
+    const parseOptionalNumber = (value: string) => (value.trim() === "" ? null : Number(value));
+    const targetMatch = matches.find((match) => match.id === matchId);
+    if (targetMatch?.phase !== "GROUP" && !isFirstPhaseCompleted) {
+      setMessage("A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.");
+      return false;
+    }
+
+    if (draft.home.trim() === "" || draft.away.trim() === "") {
+      setMessage("Preencha gols de casa e visitante antes de salvar.");
+      return false;
+    }
+
+    const payload = {
+      homeScore: Number(draft.home),
+      awayScore: Number(draft.away),
+      homeYellowCards: parseOptionalNumber(draft.homeYellow),
+      awayYellowCards: parseOptionalNumber(draft.awayYellow),
+      homeRedCards: parseOptionalNumber(draft.homeRed),
+      awayRedCards: parseOptionalNumber(draft.awayRed),
+    };
+
     try {
-      await api(token).put(`/matches/${matchId}/result`, { homeScore, awayScore });
+      const response = await api(token).put(`/matches/${matchId}/result`, payload);
+      const savedMatch = response.data.match as Match;
+      setMatches((current) => current.map((match) => (match.id === matchId ? savedMatch : match)));
+      savedDraftsRef.current = {
+        ...savedDraftsRef.current,
+        [matchId]: draft,
+      };
+      if (options?.refreshSimulation ?? true) {
+        await refreshOfficialSimulation();
+      }
       setMessage("Resultado salvo com sucesso.");
+      return true;
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, "Nao foi possivel salvar o resultado."));
+      return false;
+    }
+  }
+
+  async function saveAllVisibleResults() {
+    if (isSecondPhaseLocked) {
+      setMessage("A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.");
+      return;
+    }
+
+    const changedMatches = visibleMatches.filter((match) => {
+      const current = drafts[match.id];
+      const saved = savedDraftsRef.current[match.id];
+      if (!current || !saved) {
+        return false;
+      }
+
+      return (
+        current.home !== saved.home ||
+        current.away !== saved.away ||
+        current.homeYellow !== saved.homeYellow ||
+        current.awayYellow !== saved.awayYellow ||
+        current.homeRed !== saved.homeRed ||
+        current.awayRed !== saved.awayRed
+      );
+    });
+
+    if (changedMatches.length === 0) {
+      setMessage("Nenhuma alteracao pendente nesta aba.");
+      return;
+    }
+
+    const invalid = changedMatches.find((match) => {
+      const draft = drafts[match.id];
+      return !draft || draft.home.trim() === "" || draft.away.trim() === "";
+    });
+
+    if (invalid) {
+      setMessage("Existem linhas alteradas sem placar completo. Preencha gols de casa e visitante para salvar tudo.");
+      return;
+    }
+
+    try {
+      const results = await Promise.all(
+        changedMatches.map((match) => saveResult(match.id, drafts[match.id]!, { refreshSimulation: false })),
+      );
+      const successCount = results.filter(Boolean).length;
+      if (successCount === 0) {
+        setMessage("Nao foi possivel salvar os resultados desta aba.");
+        return;
+      }
+
+      await refreshOfficialSimulation();
+      setMessage(`${successCount} resultado(s) salvo(s) com sucesso.`);
     } catch {
-      setMessage("Nao foi possivel salvar o resultado.");
+      setMessage("Nao foi possivel salvar todos os resultados desta aba.");
     }
   }
 
@@ -1695,9 +1877,67 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
     <section className="card page">
       <h2>Resultados reais (Admin)</h2>
       <p className="section-copy">Atualize os placares oficiais para recalcular a pontuacao do bolao.</p>
-      {matches.map((match) => (
-        <AdminResultRow key={match.id} match={match} onSave={saveResult} />
-      ))}
+      <div className="simulation-tabs" role="tablist" aria-label="Fases dos resultados reais">
+        <button
+          className={`phase-tab ${activeTab === "FIRST_PHASE" ? "phase-tab-active" : ""}`}
+          onClick={() => setActiveTab("FIRST_PHASE")}
+          role="tab"
+          aria-selected={activeTab === "FIRST_PHASE"}
+        >
+          1a Fase (Grupos)
+        </button>
+        <button
+          className={`phase-tab ${activeTab === "SECOND_PHASE" ? "phase-tab-active" : ""}`}
+          onClick={() => setActiveTab("SECOND_PHASE")}
+          role="tab"
+          aria-selected={activeTab === "SECOND_PHASE"}
+        >
+          2a Fase (Mata-mata)
+        </button>
+      </div>
+      <p className="section-copy admin-results-hint">
+        Referencia: o time a esquerda no confronto e o time da casa. O time a direita e o visitante.
+      </p>
+      {isSecondPhaseLocked && (
+        <div className="message">
+          A 2a fase esta bloqueada ate que todos os jogos da 1a fase tenham placar final salvo.
+        </div>
+      )}
+      <div className="toolbar">
+        <button onClick={saveAllVisibleResults} disabled={isSecondPhaseLocked}>Salvar tudo da aba</button>
+      </div>
+      <div className="admin-results-grid">
+        <div className="match-row match-row-header" role="row" aria-label="Cabecalho de colunas dos resultados">
+          <span>Partida (esquerda = casa)</span>
+          <span>G casa</span>
+          <span>G fora</span>
+          <span className="results-col-label"><span className="card-chip card-chip-yellow" aria-hidden="true" />Am casa</span>
+          <span className="results-col-label"><span className="card-chip card-chip-yellow" aria-hidden="true" />Am fora</span>
+          <span className="results-col-label"><span className="card-chip card-chip-red" aria-hidden="true" />V casa</span>
+          <span className="results-col-label"><span className="card-chip card-chip-red" aria-hidden="true" />V fora</span>
+          <span>Acao</span>
+        </div>
+        {visibleMatches.map((match) => {
+          const display = activeTab === "SECOND_PHASE" ? officialKnockoutTeamsByOrder.get(match.order) : undefined;
+          return (
+            <AdminResultRow
+              key={match.id}
+              match={match}
+              draft={drafts[match.id]}
+              onDraftChange={(nextDraft) =>
+                setDrafts((current) => ({
+                  ...current,
+                  [match.id]: nextDraft,
+                }))
+              }
+              displayHomeTeam={display?.homeTeam}
+              displayAwayTeam={display?.awayTeam}
+              disabled={isSecondPhaseLocked}
+              onSave={() => saveResult(match.id, drafts[match.id] ?? toDraft(match))}
+            />
+          );
+        })}
+      </div>
       {message && <div className="message">{message}</div>}
     </section>
   );
@@ -1705,22 +1945,104 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
 
 function AdminResultRow({
   match,
+  draft,
+  onDraftChange,
+  displayHomeTeam,
+  displayAwayTeam,
+  disabled,
   onSave,
 }: {
   match: Match;
-  onSave: (matchId: number, homeScore: number, awayScore: number) => Promise<void>;
+  draft?: {
+    home: string;
+    away: string;
+    homeYellow: string;
+    awayYellow: string;
+    homeRed: string;
+    awayRed: string;
+  };
+  onDraftChange: (nextDraft: {
+    home: string;
+    away: string;
+    homeYellow: string;
+    awayYellow: string;
+    homeRed: string;
+    awayRed: string;
+  }) => void;
+  displayHomeTeam?: string;
+  displayAwayTeam?: string;
+  disabled?: boolean;
+  onSave: () => Promise<boolean | undefined>;
 }) {
-  const [home, setHome] = useState<string>(match.homeScore === null ? "" : String(match.homeScore));
-  const [away, setAway] = useState<string>(match.awayScore === null ? "" : String(match.awayScore));
+  const values = draft ?? {
+    home: match.homeScore === null ? "" : String(match.homeScore),
+    away: match.awayScore === null ? "" : String(match.awayScore),
+    homeYellow: match.homeYellowCards === null ? "" : String(match.homeYellowCards),
+    awayYellow: match.awayYellowCards === null ? "" : String(match.awayYellowCards),
+    homeRed: match.homeRedCards === null ? "" : String(match.homeRedCards),
+    awayRed: match.awayRedCards === null ? "" : String(match.awayRedCards),
+  };
 
   return (
     <div className="match-row">
-      <span>
-        {match.homeTeam} x {match.awayTeam}
+      <span className="match-row-teams">
+        {displayHomeTeam ?? match.homeTeam} x {displayAwayTeam ?? match.awayTeam}
       </span>
-      <input type="number" min={0} value={home} onChange={(e) => setHome(e.target.value)} />
-      <input type="number" min={0} value={away} onChange={(e) => setAway(e.target.value)} />
-      <button onClick={() => onSave(match.id, Number(home), Number(away))}>Salvar resultado</button>
+      <input
+        type="number"
+        min={0}
+        aria-label="Gols da casa"
+        value={values.home}
+        disabled={disabled}
+        onChange={(e) => onDraftChange({ ...values, home: e.target.value })}
+      />
+      <input
+        type="number"
+        min={0}
+        aria-label="Gols do visitante"
+        value={values.away}
+        disabled={disabled}
+        onChange={(e) => onDraftChange({ ...values, away: e.target.value })}
+      />
+      <input
+        type="number"
+        min={0}
+        aria-label="Cartoes amarelos da casa"
+        value={values.homeYellow}
+        disabled={disabled}
+        onChange={(e) => onDraftChange({ ...values, homeYellow: e.target.value })}
+        title="Cartoes amarelos (time da casa)"
+      />
+      <input
+        type="number"
+        min={0}
+        aria-label="Cartoes amarelos do visitante"
+        value={values.awayYellow}
+        disabled={disabled}
+        onChange={(e) => onDraftChange({ ...values, awayYellow: e.target.value })}
+        title="Cartoes amarelos (time visitante)"
+      />
+      <input
+        type="number"
+        min={0}
+        aria-label="Cartoes vermelhos da casa"
+        value={values.homeRed}
+        disabled={disabled}
+        onChange={(e) => onDraftChange({ ...values, homeRed: e.target.value })}
+        title="Cartoes vermelhos (time da casa)"
+      />
+      <input
+        type="number"
+        min={0}
+        aria-label="Cartoes vermelhos do visitante"
+        value={values.awayRed}
+        disabled={disabled}
+        onChange={(e) => onDraftChange({ ...values, awayRed: e.target.value })}
+        title="Cartoes vermelhos (time visitante)"
+      />
+      <button onClick={onSave} disabled={disabled}>
+        Salvar resultado
+      </button>
     </div>
   );
 }

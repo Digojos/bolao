@@ -3,6 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.matchesRepository = void 0;
 const prisma_1 = require("../../../lib/prisma");
 exports.matchesRepository = {
+    findById(matchId) {
+        return prisma_1.prisma.match.findUnique({ where: { id: matchId } });
+    },
     list() {
         return prisma_1.prisma.match.findMany({
             orderBy: [{ phase: "asc" }, { groupName: "asc" }, { order: "asc" }, { kickoffAt: "asc" }],

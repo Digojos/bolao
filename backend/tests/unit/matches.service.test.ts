@@ -380,4 +380,30 @@ describe("matchesService simulation", () => {
     const game90WithWinner = resultWithWinner.knockout.secondPhase[0]?.matches.find((item) => item.gameNumber === 90);
     expect(game90WithWinner?.homeTeam).toBe("Alemanha");
   });
+
+  it("deve usar fair play como desempate antes do ranking fifa", () => {
+    const matches = [
+      {
+        id: 1,
+        phase: "GROUP" as const,
+        order: 1,
+        groupName: "A",
+        homeTeam: "Brasil",
+        awayTeam: "Japao",
+        kickoffAt: new Date("2026-06-11T19:00:00Z"),
+        homeYellowCards: 1,
+        awayYellowCards: 3,
+        homeRedCards: 0,
+        awayRedCards: 0,
+      },
+    ];
+
+    const predictions = [
+      { matchId: 1, homeGuess: 0, awayGuess: 0 },
+    ];
+
+    const result = buildSimulationData(matches, predictions);
+    expect(result.groups[0]?.standings[0]?.team).toBe("Brasil");
+    expect(result.groups[0]?.standings[1]?.team).toBe("Japao");
+  });
 });

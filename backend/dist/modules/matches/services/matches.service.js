@@ -17,12 +17,16 @@ function createTeamStats(team) {
         goalsFor: 0,
         goalsAgainst: 0,
         points: 0,
+        yellowCards: 0,
+        redCards: 0,
+        fairPlayPoints: 0,
     };
 }
 function createStandingSorter(resolveRanking) {
     return (a, b) => (b.points - a.points ||
         (b.goalsFor - b.goalsAgainst) - (a.goalsFor - a.goalsAgainst) ||
         b.goalsFor - a.goalsFor ||
+        a.fairPlayPoints - b.fairPlayPoints ||
         resolveRanking(a.team) - resolveRanking(b.team) ||
         a.team.localeCompare(b.team, "pt-BR"));
 }
@@ -52,16 +56,31 @@ function resolveOutcome(game, predictionsByMatchId) {
     if (!prediction) {
         return null;
     }
-    if (prediction.homeGuess >= prediction.awayGuess) {
+    if (prediction.homeGuess > prediction.awayGuess) {
         return {
             winner: game.homeTeam,
             loser: game.awayTeam,
         };
     }
-    return {
-        winner: game.awayTeam,
-        loser: game.homeTeam,
-    };
+    if (prediction.homeGuess < prediction.awayGuess) {
+        return {
+            winner: game.awayTeam,
+            loser: game.homeTeam,
+        };
+    }
+    if (prediction.winnerPick === "HOME") {
+        return {
+            winner: game.homeTeam,
+            loser: game.awayTeam,
+        };
+    }
+    if (prediction.winnerPick === "AWAY") {
+        return {
+            winner: game.awayTeam,
+            loser: game.homeTeam,
+        };
+    }
+    return null;
 }
 function createThirdPlacedSorter(resolveRanking) {
     return (a, b) => (b.points - a.points ||
@@ -331,6 +350,17 @@ function buildSimulationData(matches, predictions, resolveRanking = fifa_ranking
         home.goalsAgainst += prediction.awayGuess;
         away.goalsFor += prediction.awayGuess;
         away.goalsAgainst += prediction.homeGuess;
+        const homeYellowCards = match.homeYellowCards ?? 0;
+        const awayYellowCards = match.awayYellowCards ?? 0;
+        const homeRedCards = match.homeRedCards ?? 0;
+        const awayRedCards = match.awayRedCards ?? 0;
+        home.yellowCards += homeYellowCards;
+        away.yellowCards += awayYellowCards;
+        home.redCards += homeRedCards;
+        away.redCards += awayRedCards;
+        // Fair Play simplificado: menos pontos é melhor (amarelo=1, vermelho=3).
+        home.fairPlayPoints += homeYellowCards + homeRedCards * 3;
+        away.fairPlayPoints += awayYellowCards + awayRedCards * 3;
         if (prediction.homeGuess > prediction.awayGuess) {
             home.won += 1;
             home.points += 3;
@@ -413,6 +443,27 @@ exports.matchesService = {
     list() {
         return matches_repository_1.matchesRepository.list();
     },
+    async canUpdateResult(matchId) {
+        const match = await matches_repository_1.matchesRepository.findById(matchId);
+        if (!match) {
+            return {
+                allowed: false,
+                message: "Partida nao encontrada.",
+            };
+        }
+        if (match.phase === "GROUP") {
+            return { allowed: true };
+        }
+        const groupMatches = await matches_repository_1.matchesRepository.listGroupMatches();
+        const hasPendingGroupMatch = groupMatches.some((groupMatch) => groupMatch.homeScore === null || groupMatch.awayScore === null);
+        if (hasPendingGroupMatch) {
+            return {
+                allowed: false,
+                message: "A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.",
+            };
+        }
+        return { allowed: true };
+    },
     async simulate(userId, predictions) {
         const matches = (await matches_repository_1.matchesRepository.list());
         const userPredictions = predictions ?? (await predictions_repository_1.predictionsRepository.listByUser(userId));
@@ -421,6 +472,20 @@ exports.matchesService = {
         const resolveRanking = (team) => rankingByTeam.get((0, fifa_ranking_1.normalizeTeamName)(team)) ?? (0, fifa_ranking_1.getFifaRankingPosition)(team);
         return buildSimulationData(matches, userPredictions, resolveRanking);
     },
+    async simulateOfficial() {
+        const matches = (await matches_repository_1.matchesRepository.list());
+        const officialPredictions = matches
+            .filter((match) => match.homeScore !== null && match.awayScore !== null)
+            .map((match) => ({
+            matchId: match.id,
+            homeGuess: match.homeScore,
+            awayGuess: match.awayScore,
+        }));
+        const teams = await teams_repository_1.teamsRepository.listFifaRankings();
+        const rankingByTeam = new Map(teams.map((team) => [team.normalizedName, team.fifaRanking]));
+        const resolveRanking = (team) => rankingByTeam.get((0, fifa_ranking_1.normalizeTeamName)(team)) ?? (0, fifa_ranking_1.getFifaRankingPosition)(team);
+        return buildSimulationData(matches, officialPredictions, resolveRanking);
+    },
     create(data) {
         return matches_repository_1.matchesRepository.create(data);
     },
@@ -428,13 +493,24 @@ exports.matchesService = {
         const match = await matches_repository_1.matchesRepository.updateResult(input.matchId, {
             homeScore: input.homeScore,
             awayScore: input.awayScore,
+            ...(input.homeYellowCards !== undefined ? { homeYellowCards: input.homeYellowCards } : {}),
+            ...(input.awayYellowCards !== undefined ? { awayYellowCards: input.awayYellowCards } : {}),
+            ...(input.homeRedCards !== undefined ? { homeRedCards: input.homeRedCards } : {}),
+            ...(input.awayRedCards !== undefined ? { awayRedCards: input.awayRedCards } : {}),
         });
         await matches_repository_1.matchesRepository.createAuditLog({
             adminId: input.adminId,
             action: "UPDATE_RESULT",
             entity: "MATCH",
             entityId: String(match.id),
-            payload: JSON.stringify({ homeScore: input.homeScore, awayScore: input.awayScore }),
+            payload: JSON.stringify({
+                homeScore: input.homeScore,
+                awayScore: input.awayScore,
+                homeYellowCards: input.homeYellowCards,
+                awayYellowCards: input.awayYellowCards,
+                homeRedCards: input.homeRedCards,
+                awayRedCards: input.awayRedCards,
+            }),
         });
         await ranking_service_1.rankingService.recalculateScoresForMatch(match.id);
         return match;

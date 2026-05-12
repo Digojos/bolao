@@ -47,6 +47,10 @@ model Match {
   order       Int          @default(0)
   homeScore   Int?
   awayScore   Int?
+  homeYellowCards Int?
+  awayYellowCards Int?
+  homeRedCards Int?
+  awayRedCards Int?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   predictions Prediction[]

@@ -23,6 +23,10 @@ const createMatchSchema = z.object({
 const resultSchema = z.object({
   homeScore: z.number().int().min(0),
   awayScore: z.number().int().min(0),
+  homeYellowCards: z.number().int().min(0).nullable().optional(),
+  awayYellowCards: z.number().int().min(0).nullable().optional(),
+  homeRedCards: z.number().int().min(0).nullable().optional(),
+  awayRedCards: z.number().int().min(0).nullable().optional(),
 });
 
 const simulationPredictionSchema = z.object({
@@ -52,10 +56,19 @@ export const matchesController = {
     const params = z.object({ matchId: z.coerce.number().int().positive() }).parse(req.params);
     const data = resultSchema.parse(req.body);
 
+    const permission = await matchesService.canUpdateResult(params.matchId);
+    if (!permission.allowed) {
+      return res.status(400).json({ message: permission.message });
+    }
+
     const match = await matchesService.updateResult({
       matchId: params.matchId,
       homeScore: data.homeScore,
       awayScore: data.awayScore,
+      homeYellowCards: data.homeYellowCards,
+      awayYellowCards: data.awayYellowCards,
+      homeRedCards: data.homeRedCards,
+      awayRedCards: data.awayRedCards,
       adminId: req.user!.userId,
     });
 
@@ -73,6 +86,11 @@ export const matchesController = {
       });
     }
 
+    return res.json(simulation);
+  },
+
+  async simulateOfficial(_req: Request, res: Response) {
+    const simulation = await matchesService.simulateOfficial();
     return res.json(simulation);
   },
 };
