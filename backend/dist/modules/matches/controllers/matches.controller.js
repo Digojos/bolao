@@ -23,6 +23,14 @@ const resultSchema = zod_1.z.object({
     homeScore: zod_1.z.number().int().min(0),
     awayScore: zod_1.z.number().int().min(0),
 });
+const simulationPredictionSchema = zod_1.z.object({
+    matchId: zod_1.z.number().int().positive(),
+    homeGuess: zod_1.z.number().int().min(0),
+    awayGuess: zod_1.z.number().int().min(0),
+});
+const simulationSchema = zod_1.z.object({
+    predictions: zod_1.z.array(simulationPredictionSchema).optional(),
+});
 exports.matchesController = {
     async list(_req, res) {
         const matches = await matches_service_1.matchesService.list();
@@ -43,6 +51,17 @@ exports.matchesController = {
             adminId: req.user.userId,
         });
         return res.json({ match });
+    },
+    async simulate(req, res) {
+        const data = simulationSchema.parse(req.body ?? {});
+        const simulation = await matches_service_1.matchesService.simulate(req.user.userId, data.predictions);
+        if (simulation.missingMatches.length > 0) {
+            return res.status(400).json({
+                message: "Preencha todos os palpites da fase de grupos para visualizar a simulacao.",
+                blankMatches: simulation.missingMatches.map((match) => `${match} - Palpite em branco`),
+            });
+        }
+        return res.json(simulation);
     },
 };
 //# sourceMappingURL=matches.controller.js.map

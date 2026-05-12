@@ -8,6 +8,12 @@ exports.matchesRepository = {
             orderBy: [{ phase: "asc" }, { groupName: "asc" }, { order: "asc" }, { kickoffAt: "asc" }],
         });
     },
+    listGroupMatches() {
+        return prisma_1.prisma.match.findMany({
+            where: { phase: "GROUP" },
+            orderBy: [{ groupName: "asc" }, { order: "asc" }, { kickoffAt: "asc" }],
+        });
+    },
     create(data) {
         return prisma_1.prisma.match.create({
             data: {

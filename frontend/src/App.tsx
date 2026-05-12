@@ -36,6 +36,48 @@ type PredictionFormValue = {
   awayGuess: string;
 };
 
+type PredictionRow = {
+  matchId: number;
+  homeGuess: number;
+  awayGuess: number;
+};
+
+type SimulationStandingRow = {
+  team: string;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  points: number;
+  goalDifference: number;
+  position: number;
+  qualified: boolean;
+};
+
+type SimulationGroupRow = {
+  groupName: string;
+  standings: SimulationStandingRow[];
+};
+
+type SimulationBracketMatch = {
+  homeTeam: string;
+  awayTeam: string;
+  source: string;
+};
+
+type SimulationBracketSection = {
+  label: string;
+  matches: SimulationBracketMatch[];
+};
+
+type SimulationResponse = {
+  groups: SimulationGroupRow[];
+  bracket: SimulationBracketSection[];
+  missingMatches: string[];
+};
+
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3333";
 const storageKey = "world-cup-pool-auth";
 
@@ -51,6 +93,31 @@ type ApiErrorResponse = {
   issues?: ApiValidationIssue[];
   blankMatches?: string[];
 };
+
+function buildInitialPredictionValues(matchRows: Match[], predictionRows: PredictionRow[]) {
+  const initialValues: Record<number, PredictionFormValue> = {};
+
+  for (const match of matchRows) {
+    initialValues[match.id] = { homeGuess: "", awayGuess: "" };
+  }
+
+  for (const prediction of predictionRows) {
+    initialValues[prediction.matchId] = {
+      homeGuess: String(prediction.homeGuess),
+      awayGuess: String(prediction.awayGuess),
+    };
+  }
+
+  return initialValues;
+}
+
+function buildPredictionPayload(matches: Match[], values: Record<number, PredictionFormValue>) {
+  return matches.map((match) => ({
+    matchId: match.id,
+    homeGuess: Number(values[match.id].homeGuess),
+    awayGuess: Number(values[match.id].awayGuess),
+  }));
+}
 
 function api(token?: string) {
   const instance = axios.create({
@@ -415,22 +482,8 @@ function PredictionsPage({ token }: { token: string }) {
     ]);
 
     const matchRows = matchesRes.data.matches as Match[];
-    const predictionRows = predictionsRes.data.predictions as Array<{
-      matchId: number;
-      homeGuess: number;
-      awayGuess: number;
-    }>;
-
-    const initialValues: Record<number, PredictionFormValue> = {};
-    for (const match of matchRows) {
-      initialValues[match.id] = { homeGuess: "", awayGuess: "" };
-    }
-    for (const pred of predictionRows) {
-      initialValues[pred.matchId] = {
-        homeGuess: String(pred.homeGuess),
-        awayGuess: String(pred.awayGuess),
-      };
-    }
+    const predictionRows = predictionsRes.data.predictions as PredictionRow[];
+    const initialValues = buildInitialPredictionValues(matchRows, predictionRows);
 
     savedValuesRef.current = { ...initialValues };
     setMatches(matchRows);
@@ -474,11 +527,7 @@ function PredictionsPage({ token }: { token: string }) {
       return;
     }
 
-    const payload = matches.map((m) => ({
-      matchId: m.id,
-      homeGuess: Number(values[m.id].homeGuess),
-      awayGuess: Number(values[m.id].awayGuess),
-    }));
+    const payload = buildPredictionPayload(matches, values);
 
     try {
       setIsSavingPredictions(true);
@@ -640,6 +689,265 @@ function PredictionsPage({ token }: { token: string }) {
           </ul>
         </section>
       )}
+    </div>
+  );
+}
+
+function SimulationPage({ token }: { token: string }) {
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [values, setValues] = useState<Record<number, PredictionFormValue>>({});
+  const savedValuesRef = useRef<Record<number, PredictionFormValue>>({});
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
+  const [isSavingPredictions, setIsSavingPredictions] = useState(false);
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [blankMatches, setBlankMatches] = useState<string[]>([]);
+
+  async function loadData() {
+    const [matchesRes, predictionsRes] = await Promise.all([
+      api(token).get("/matches"),
+      api(token).get("/predictions"),
+    ]);
+
+    const matchRows = matchesRes.data.matches as Match[];
+    const predictionRows = predictionsRes.data.predictions as PredictionRow[];
+    const initialValues = buildInitialPredictionValues(matchRows, predictionRows);
+
+    savedValuesRef.current = { ...initialValues };
+    setMatches(matchRows);
+    setValues(initialValues);
+  }
+
+  useEffect(() => {
+    loadData().catch(() =>
+      setToast({ kind: "error", title: "Erro ao carregar", message: "Nao foi possivel carregar a simulacao. Entre em contato com o administrador." }),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (matches.length === 0) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      api(token)
+        .post("/matches/simulation", { predictions: buildPredictionPayload(matches, values) })
+        .then((response) => {
+          setSimulation(response.data as SimulationResponse);
+          setBlankMatches([]);
+        })
+        .catch((error) => {
+          if (axios.isAxiosError(error)) {
+            const data = (error as AxiosError<ApiErrorResponse>).response?.data;
+            if (data?.blankMatches?.length) {
+              setSimulation(null);
+              setBlankMatches(data.blankMatches);
+              return;
+            }
+          }
+
+          setSimulation(null);
+        })
+        .finally(() => setIsSimulating(false));
+      setIsSimulating(true);
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [matches, token, values]);
+
+  function updateField(matchId: number, field: "homeGuess" | "awayGuess", value: string) {
+    setValues((current) => ({
+      ...current,
+      [matchId]: {
+        ...(current[matchId] ?? { homeGuess: "", awayGuess: "" }),
+        [field]: value,
+      },
+    }));
+  }
+
+  async function savePredictions() {
+    const blankList = matches
+      .filter((m) => values[m.id]?.homeGuess === "" || values[m.id]?.awayGuess === "")
+      .map((m) => `${m.homeTeam} x ${m.awayTeam}`);
+
+    if (blankList.length > 0) {
+      setToast({
+        kind: "error",
+        title: "Palpites em branco",
+        message: "Preencha todos os palpites antes de salvar.",
+        changes: blankList.map((m) => ({ match: m, before: "", after: "sem palpite" })),
+      });
+      setBlankMatches(blankList.map((m) => `${m} - Palpite em branco`));
+      return;
+    }
+
+    const payload = buildPredictionPayload(matches, values);
+
+    try {
+      setIsSavingPredictions(true);
+      const snapshotBefore = { ...savedValuesRef.current };
+      await api(token).post("/predictions/bulk", { predictions: payload });
+
+      const changes: ToastChange[] = matches
+        .filter((m) => {
+          const before = snapshotBefore[m.id];
+          const after = values[m.id];
+          return before && after && (before.homeGuess !== after.homeGuess || before.awayGuess !== after.awayGuess);
+        })
+        .map((m) => ({
+          match: `${m.homeTeam} x ${m.awayTeam}`,
+          before: snapshotBefore[m.id] ? `${snapshotBefore[m.id].homeGuess} x ${snapshotBefore[m.id].awayGuess}` : "—",
+          after: `${values[m.id].homeGuess} x ${values[m.id].awayGuess}`,
+        }));
+
+      setToast(
+        changes.length > 0
+          ? { kind: "success", title: `${changes.length} palpite(s) alterado(s)`, changes }
+          : { kind: "success", title: "Palpites salvos", message: "Nenhuma alteracao detectada." },
+      );
+      setBlankMatches([]);
+      await loadData();
+    } catch (error) {
+      const apiMessage = axios.isAxiosError(error)
+        ? (error as AxiosError<{ message?: string }>).response?.data?.message
+        : undefined;
+      const is400 = axios.isAxiosError(error) && (error as AxiosError).response?.status === 400;
+
+      setToast({
+        kind: "error",
+        title: "Nao foi possivel salvar",
+        message: is400 && apiMessage
+          ? apiMessage
+          : "Nao foi possivel salvar os palpites. Entre em contato com o administrador.",
+      });
+      setBlankMatches([]);
+    } finally {
+      setIsSavingPredictions(false);
+    }
+  }
+
+  const groupedMatches = useMemo(() => {
+    const byGroup = new Map<string, Match[]>();
+    for (const match of matches) {
+      const groupName = match.groupName ?? "Outros";
+      const items = byGroup.get(groupName) ?? [];
+      items.push(match);
+      byGroup.set(groupName, items);
+    }
+    return [...byGroup.entries()].sort(([groupA], [groupB]) => groupA.localeCompare(groupB, "pt-BR"));
+  }, [matches]);
+
+  return (
+    <div className="page simulation-page">
+      {toast && <Toast data={toast} onClose={() => setToast(null)} />}
+
+      <section className="card">
+        <h2>Simulador do mata-mata</h2>
+        <p className="section-copy">
+          Ajuste os palpites da fase de grupos e veja imediatamente os classificados e o chaveamento previsto.
+        </p>
+        <div className="toolbar">
+          <button onClick={savePredictions} disabled={isSavingPredictions}>
+            {isSavingPredictions ? "Salvando..." : "Confirmar palpites"}
+          </button>
+          <span className="simulation-status">{isSimulating ? "Atualizando simulacao..." : "Simulacao atualizada"}</span>
+        </div>
+        {blankMatches.length > 0 && (
+          <div className="error simulation-warning">
+            Preencha todos os palpites da fase de grupos para liberar o chaveamento.
+          </div>
+        )}
+      </section>
+
+      <section className="simulation-grid">
+        <div className="card">
+          <h3>Palpites por grupo</h3>
+          {groupedMatches.map(([groupName, items]) => (
+            <div className="group-block" key={groupName}>
+              <h4>Grupo {groupName}</h4>
+              {items.map((match) => (
+                <div className="prediction-row" key={match.id}>
+                  <span className="pred-team pred-home">{match.homeTeam}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={values[match.id]?.homeGuess ?? ""}
+                    onChange={(e) => updateField(match.id, "homeGuess", e.target.value)}
+                  />
+                  <span className="pred-vs">x</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={values[match.id]?.awayGuess ?? ""}
+                    onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
+                  />
+                  <span className="pred-team pred-away">{match.awayTeam}</span>
+                  <small>{new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</small>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <div className="card">
+          <h3>Classificados e chaveamento</h3>
+          {simulation ? (
+            <div className="simulation-results">
+              {simulation.groups.map((group) => (
+                <section className="simulation-group-card" key={group.groupName}>
+                  <h4>Grupo {group.groupName}</h4>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Time</th>
+                          <th>Pts</th>
+                          <th>SG</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.standings.map((row) => (
+                          <tr key={`${group.groupName}-${row.team}`} className={row.qualified ? "qualified-row" : undefined}>
+                            <td>{row.position}</td>
+                            <td>{row.team}</td>
+                            <td>{row.points}</td>
+                            <td>{row.goalDifference >= 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))}
+
+              <div className="bracket-grid">
+                {simulation.bracket.map((section) => (
+                  <section className="bracket-section" key={section.label}>
+                    <h4>{section.label}</h4>
+                    <div className="bracket-section-list">
+                      {section.matches.map((match) => (
+                        <article className="bracket-match" key={`${section.label}-${match.source}`}>
+                          <small>{match.source}</small>
+                          <strong>
+                            {match.homeTeam} x {match.awayTeam}
+                          </strong>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="message">
+              {blankMatches.length > 0
+                ? "Complete todos os palpites da fase de grupos para visualizar o chaveamento."
+                : "Aguardando simulacao..."}
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
@@ -820,6 +1128,7 @@ function PrivateLayout({ token, user, onLogout }: { token: string; user: User; o
         </div>
         <nav className="main-nav">
           <Link to="/palpites">Palpites</Link>
+          <Link to="/simulacao-mata-mata">Simulacao</Link>
           <Link to="/ranking">Ranking</Link>
           <Link to="/admin/resultados">Resultados</Link>
           <Link to="/minha-conta">Minha conta</Link>
@@ -831,6 +1140,7 @@ function PrivateLayout({ token, user, onLogout }: { token: string; user: User; o
       </header>
       <Routes>
         <Route path="/palpites" element={<PredictionsPage token={token} />} />
+        <Route path="/simulacao-mata-mata" element={<SimulationPage token={token} />} />
         <Route path="/ranking" element={<RankingPage token={token} />} />
         <Route path="/admin/resultados" element={<AdminResultsPage token={token} user={user} />} />
         <Route path="/minha-conta" element={<ProfilePage token={token} />} />

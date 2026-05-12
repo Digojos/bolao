@@ -7,6 +7,13 @@ export const matchesRepository = {
     });
   },
 
+  listGroupMatches() {
+    return prisma.match.findMany({
+      where: { phase: "GROUP" },
+      orderBy: [{ groupName: "asc" }, { order: "asc" }, { kickoffAt: "asc" }],
+    });
+  },
+
   create(data: {
     phase: "GROUP" | "ROUND_OF_16" | "QUARTER_FINAL" | "SEMI_FINAL" | "THIRD_PLACE" | "FINAL";
     groupName?: string | undefined;
