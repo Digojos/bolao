@@ -90,6 +90,7 @@ type SimulationResponse = {
 };
 
 type SimulationTab = "FIRST_PHASE" | "SECOND_PHASE";
+type KnockoutViewMode = "LIST" | "VISUAL";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3333";
 const storageKey = "world-cup-pool-auth";
@@ -135,6 +136,102 @@ function buildPredictionPayload(matches: Match[], values: Record<number, Predict
       homeGuess: Number(values[match.id].homeGuess),
       awayGuess: Number(values[match.id].awayGuess),
     }));
+}
+
+function normalizeTeamName(team: string) {
+  return team
+    .normalize("NFD")
+    .replace(/[^\w\s.-]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+const teamFlagByNormalizedName = new Map<string, string>([
+  [normalizeTeamName("França"), "fr"],
+  [normalizeTeamName("Espanha"), "es"],
+  [normalizeTeamName("Argentina"), "ar"],
+  [normalizeTeamName("Inglaterra"), "gb"],
+  [normalizeTeamName("Portugal"), "pt"],
+  [normalizeTeamName("Brasil"), "br"],
+  [normalizeTeamName("Holanda"), "nl"],
+  [normalizeTeamName("Marrocos"), "ma"],
+  [normalizeTeamName("Bélgica"), "be"],
+  [normalizeTeamName("Alemanha"), "de"],
+  [normalizeTeamName("Croácia"), "hr"],
+  [normalizeTeamName("Colômbia"), "co"],
+  [normalizeTeamName("Senegal"), "sn"],
+  [normalizeTeamName("México"), "mx"],
+  [normalizeTeamName("Estados Unidos"), "us"],
+  [normalizeTeamName("Uruguai"), "uy"],
+  [normalizeTeamName("Japão"), "jp"],
+  [normalizeTeamName("Suíça"), "ch"],
+  [normalizeTeamName("Irã"), "ir"],
+  [normalizeTeamName("Turquia"), "tr"],
+  [normalizeTeamName("Equador"), "ec"],
+  [normalizeTeamName("Áustria"), "at"],
+  [normalizeTeamName("República da Coreia"), "kr"],
+  [normalizeTeamName("Austrália"), "au"],
+  [normalizeTeamName("Argélia"), "dz"],
+  [normalizeTeamName("Egito"), "eg"],
+  [normalizeTeamName("Canadá"), "ca"],
+  [normalizeTeamName("Noruega"), "no"],
+  [normalizeTeamName("Panamá"), "pa"],
+  [normalizeTeamName("Costa do Marfim"), "ci"],
+  [normalizeTeamName("Suécia"), "se"],
+  [normalizeTeamName("Paraguai"), "py"],
+  [normalizeTeamName("República Tcheca"), "cz"],
+  [normalizeTeamName("Escócia"), "gb"],
+  [normalizeTeamName("Tunísia"), "tn"],
+  [normalizeTeamName("Rep. Democrática do Congo"), "cd"],
+  [normalizeTeamName("Uzbequistão"), "uz"],
+  [normalizeTeamName("Catar"), "qa"],
+  [normalizeTeamName("Iraque"), "iq"],
+  [normalizeTeamName("África do Sul"), "za"],
+  [normalizeTeamName("Arábia Saudita"), "sa"],
+  [normalizeTeamName("Jordânia"), "jo"],
+  [normalizeTeamName("Bósnia e Herzegovina"), "ba"],
+  [normalizeTeamName("Cabo Verde"), "cv"],
+  [normalizeTeamName("Gana"), "gh"],
+  [normalizeTeamName("Curaçau"), "cw"],
+  [normalizeTeamName("Haiti"), "ht"],
+  [normalizeTeamName("Nova Zelândia"), "nz"],
+]);
+
+const teamFlagAliases = new Map<string, string>([
+  ["republica da coreia", normalizeTeamName("República da Coreia")],
+  ["republica tcheca", normalizeTeamName("República Tcheca")],
+  ["rep. democratica do congo", normalizeTeamName("Rep. Democrática do Congo")],
+  ["bosnia e herzegovina", normalizeTeamName("Bósnia e Herzegovina")],
+  ["curacau", normalizeTeamName("Curaçau")],
+]);
+
+function getTeamFlagCode(team: string) {
+  const normalized = normalizeTeamName(team);
+  const aliased = teamFlagAliases.get(normalized) ?? normalized;
+  return teamFlagByNormalizedName.get(aliased) ?? null;
+}
+
+function TeamLabel({ name }: { name: string }) {
+  const flagCode = getTeamFlagCode(name);
+
+  return (
+    <span className="team-label" title={name}>
+      {flagCode ? (
+        <img
+          className="team-flag"
+          src={`https://flagcdn.com/w20/${flagCode}.png`}
+          srcSet={`https://flagcdn.com/w40/${flagCode}.png 2x`}
+          alt={`Bandeira de ${name}`}
+          loading="lazy"
+        />
+      ) : (
+        <span className="team-flag-placeholder" aria-hidden="true" />
+      )}
+      <span className="team-name-text">{name}</span>
+    </span>
+  );
 }
 
 function api(token?: string) {
@@ -784,6 +881,142 @@ function PredictionsPage({ token }: { token: string }) {
   );
 }
 
+// ─── Bracket visual constants ────────────────────────────────────────────────
+const BW = 162;   // card width
+const BH = 76;   // card height (2 × 38px slots)
+const BGAP = 36;  // horizontal gap between stages
+const BSLOT = BH + 20; // vertical slot per match (card + spacing)
+const BPTOP = 40; // padding-top (label area)
+
+function bCenterY(roundIndex: number, matchIndex: number): number {
+  return BPTOP + Math.pow(2, roundIndex) * (matchIndex + 0.5) * BSLOT;
+}
+
+// Bracket espelhado: esquerda (L→R) + direita (R→L) + final no centro
+function BracketVisual({ rounds }: { rounds: SimulationBracketSection[] }) {
+  if (rounds.length === 0) return null;
+
+  // Rodadas com >= 2 partidas ficam nas laterais; rodadas com 1 ficam no centro
+  const sideRounds = rounds.filter((r) => r.matches.length >= 2);
+  const centerRounds = rounds.filter((r) => r.matches.length < 2);
+
+  const leftRounds  = sideRounds.map((r) => ({ label: r.label, matches: r.matches.slice(0, Math.ceil(r.matches.length / 2)) }));
+  const rightRounds = sideRounds.map((r) => ({ label: r.label, matches: r.matches.slice(Math.ceil(r.matches.length / 2)) }));
+
+  const numSide = leftRounds.length;     // colunas por lado
+  const numCenter = Math.max(centerRounds.length, 1);
+  const totalCols = 2 * numSide + numCenter;
+
+  const firstCount = leftRounds[0]?.matches.length ?? 1; // partidas na coluna mais externa (ex: 8)
+  const totalH = BPTOP + firstCount * BSLOT + 20;
+  const totalW = totalCols * (BW + BGAP) - BGAP;
+
+  function colX(col: number) { return col * (BW + BGAP); }
+
+  // Centro Y do bracket — alinhado com a semifi nal (último round lateral, match 0)
+  const centerY = BPTOP + (firstCount / 2) * BSLOT;
+
+  const paths: string[] = [];
+
+  // ── Conectores lado esquerdo (cada round conecta ao próximo internamente)
+  for (let r = 0; r < numSide - 1; r++) {
+    for (let m = 0; m < leftRounds[r].matches.length; m++) {
+      const x1 = colX(r) + BW;
+      const y1 = bCenterY(r, m);
+      const mx = x1 + BGAP / 2;
+      const x2 = colX(r + 1);
+      const y2 = bCenterY(r + 1, Math.floor(m / 2));
+      paths.push(`M ${x1} ${y1} H ${mx} V ${y2} H ${x2}`);
+    }
+  }
+  // Semi esquerda → final
+  if (numSide > 0) {
+    const x1 = colX(numSide - 1) + BW;
+    const y1 = bCenterY(numSide - 1, 0);
+    const mx = x1 + BGAP / 2;
+    paths.push(`M ${x1} ${y1} H ${mx} V ${centerY} H ${colX(numSide)}`);
+  }
+
+  // ── Conectores lado direito (espelho: conectam indo para dentro/esquerda)
+  for (let r = 0; r < numSide - 1; r++) {
+    const col  = totalCols - 1 - r;
+    const colNext = totalCols - 2 - r;
+    for (let m = 0; m < rightRounds[r].matches.length; m++) {
+      const x1 = colX(col);
+      const y1 = bCenterY(r, m);
+      const mx = x1 - BGAP / 2;
+      const x2 = colX(colNext) + BW;
+      const y2 = bCenterY(r + 1, Math.floor(m / 2));
+      paths.push(`M ${x1} ${y1} H ${mx} V ${y2} H ${x2}`);
+    }
+  }
+  // Semi direita → final
+  if (numSide > 0) {
+    const col = totalCols - numSide;
+    const x1 = colX(col);
+    const y1 = bCenterY(numSide - 1, 0);
+    const mx = x1 - BGAP / 2;
+    paths.push(`M ${x1} ${y1} H ${mx} V ${centerY} H ${colX(numSide) + BW}`);
+  }
+
+  return (
+    <div className="knockout-visual-wrap">
+      <div style={{ position: "relative", width: totalW, height: totalH }}>
+        {/* SVG: linhas conectoras */}
+        <svg style={{ position: "absolute", inset: 0, width: totalW, height: totalH, pointerEvents: "none", overflow: "visible" }}>
+          {paths.map((d, i) => (
+            <path key={i} d={d} stroke="rgba(8,52,32,0.3)" strokeWidth="2" fill="none" strokeLinecap="square" />
+          ))}
+        </svg>
+
+        {/* Labels — esquerda */}
+        {leftRounds.map((round, ri) => (
+          <div key={`ll-${ri}`} className="bracket-stage-label" style={{ position: "absolute", left: colX(ri), top: 0, width: BW }}>{round.label}</div>
+        ))}
+        {/* Labels — direita */}
+        {rightRounds.map((round, ri) => (
+          <div key={`rl-${ri}`} className="bracket-stage-label" style={{ position: "absolute", left: colX(totalCols - 1 - ri), top: 0, width: BW }}>{round.label}</div>
+        ))}
+        {/* Labels — centro */}
+        {centerRounds.map((round, ri) => (
+          <div key={`cl-${ri}`} className="bracket-stage-label" style={{ position: "absolute", left: colX(numSide + ri), top: 0, width: BW }}>{round.label}</div>
+        ))}
+
+        {/* Cards — esquerda */}
+        {leftRounds.map((round, ri) =>
+          round.matches.map((match, mi) => (
+            <div key={`l-${ri}-${mi}`} className="bracket-match-container" style={{ position: "absolute", left: colX(ri), top: bCenterY(ri, mi) - BH / 2, width: BW }}>
+              <div className="bracket-team"><TeamLabel name={match.homeTeam} /></div>
+              <div className="bracket-divider" />
+              <div className="bracket-team"><TeamLabel name={match.awayTeam} /></div>
+            </div>
+          ))
+        )}
+        {/* Cards — direita */}
+        {rightRounds.map((round, ri) =>
+          round.matches.map((match, mi) => (
+            <div key={`r-${ri}-${mi}`} className="bracket-match-container" style={{ position: "absolute", left: colX(totalCols - 1 - ri), top: bCenterY(ri, mi) - BH / 2, width: BW }}>
+              <div className="bracket-team"><TeamLabel name={match.homeTeam} /></div>
+              <div className="bracket-divider" />
+              <div className="bracket-team"><TeamLabel name={match.awayTeam} /></div>
+            </div>
+          ))
+        )}
+        {/* Cards — centro (final, 3° lugar) */}
+        {centerRounds.map((round, ri) =>
+          round.matches.map((match, mi) => (
+            <div key={`c-${ri}-${mi}`} className="bracket-match-container bracket-match-final" style={{ position: "absolute", left: colX(numSide + ri), top: centerY - BH / 2, width: BW }}>
+              <div className="bracket-team"><TeamLabel name={match.homeTeam} /></div>
+              <div className="bracket-divider" />
+              <div className="bracket-team"><TeamLabel name={match.awayTeam} /></div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SimulationPage({ token }: { token: string }) {
   const [matches, setMatches] = useState<Match[]>([]);
   const [values, setValues] = useState<Record<number, PredictionFormValue>>({});
@@ -794,6 +1027,8 @@ function SimulationPage({ token }: { token: string }) {
   const [isSimulating, setIsSimulating] = useState(false);
   const [blankMatches, setBlankMatches] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<SimulationTab>("FIRST_PHASE");
+  const [showGroupTables, setShowGroupTables] = useState(true);
+  const [knockoutViewMode, setKnockoutViewMode] = useState<KnockoutViewMode>("LIST");
 
   async function loadData() {
     const [matchesRes, predictionsRes] = await Promise.all([
@@ -969,6 +1204,13 @@ function SimulationPage({ token }: { token: string }) {
       ? [simulation.knockout.firstPhase, ...simulation.knockout.secondPhase]
       : [];
 
+  const visualBracketColumns = useMemo(() => {
+    if (!simulation) return { bracketRounds: [] };
+    // Ordena por número de partidas desc para garantir 16→8→4→2→1 (preserva ambas as rodadas com 1 partida)
+    const allRounds = [simulation.knockout.firstPhase, ...simulation.knockout.secondPhase];
+    return { bracketRounds: [...allRounds].sort((a, b) => b.matches.length - a.matches.length) };
+  }, [simulation]);
+
   return (
     <div className="page simulation-page">
       {toast && <Toast data={toast} onClose={() => setToast(null)} />}
@@ -1010,7 +1252,36 @@ function SimulationPage({ token }: { token: string }) {
         </button>
       </div>
 
-      <section className="simulation-grid">
+      {activeTab === "FIRST_PHASE" && (
+        <div className="toolbar simulation-tools">
+          <button onClick={() => setShowGroupTables((current) => !current)}>
+            {showGroupTables ? "Ocultar tabelas da fase de grupos" : "Exibir tabelas da fase de grupos"}
+          </button>
+        </div>
+      )}
+
+      {activeTab === "SECOND_PHASE" && (
+        <div className="simulation-tabs simulation-tools" role="tablist" aria-label="Modo de visualizacao do mata-mata">
+          <button
+            className={`phase-tab ${knockoutViewMode === "LIST" ? "phase-tab-active" : ""}`}
+            onClick={() => setKnockoutViewMode("LIST")}
+            role="tab"
+            aria-selected={knockoutViewMode === "LIST"}
+          >
+            Lista
+          </button>
+          <button
+            className={`phase-tab ${knockoutViewMode === "VISUAL" ? "phase-tab-active" : ""}`}
+            onClick={() => setKnockoutViewMode("VISUAL")}
+            role="tab"
+            aria-selected={knockoutViewMode === "VISUAL"}
+          >
+            Chave visual
+          </button>
+        </div>
+      )}
+
+      <section className={`simulation-grid ${activeTab === "FIRST_PHASE" && !showGroupTables ? "simulation-grid-focus" : ""}`}>
         {activeTab === "FIRST_PHASE" ? (
           <>
             <div className="card">
@@ -1019,7 +1290,10 @@ function SimulationPage({ token }: { token: string }) {
                 <div className="group-block" key={groupName}>
                   <h4>Grupo {groupName}</h4>
                   {items.map((match) => (
-                    <div className="prediction-row" key={match.id}>
+                    <div
+                      className={`prediction-row simulation-group-row ${showGroupTables ? "simulation-group-row-compact" : "simulation-group-row-expanded"}`}
+                      key={match.id}
+                    >
                       <span className="pred-team pred-home">{match.homeTeam}</span>
                       <input
                         type="number"
@@ -1035,133 +1309,150 @@ function SimulationPage({ token }: { token: string }) {
                         onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
                       />
                       <span className="pred-team pred-away">{match.awayTeam}</span>
-                      <small>{new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</small>
                     </div>
                   ))}
                 </div>
               ))}
             </div>
 
-            <div className="card">
-              <h3>Tabelas da fase de grupos</h3>
-              {simulation ? (
-                <div className="simulation-results">
-                  {simulation.groups.map((group) => (
-                    <section className="simulation-group-card" key={group.groupName}>
-                      <h4>Grupo {group.groupName}</h4>
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>#</th>
-                              <th>Time</th>
-                              <th>Pts</th>
-                              <th>SG</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {group.standings.map((row) => (
-                              <tr key={`${group.groupName}-${row.team}`} className={row.qualified ? "qualified-row" : undefined}>
-                                <td>{row.position}</td>
-                                <td>{row.team}</td>
-                                <td>{row.points}</td>
-                                <td>{row.goalDifference >= 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
+            {showGroupTables && (
+              <div className="card">
+                <h3>Tabelas da fase de grupos</h3>
+                {simulation ? (
+                  <div className="simulation-results">
+                    {simulation.groups.map((group) => (
+                      <section className="simulation-group-card" key={group.groupName}>
+                        <h4>Grupo {group.groupName}</h4>
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>#</th>
+                                <th>Time</th>
+                                <th>Pts</th>
+                                <th>SG</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-                  ))}
-                </div>
-              ) : (
-                <div className="message">
-                  {blankMatches.length > 0
-                    ? "Complete todos os palpites da fase de grupos para visualizar as tabelas."
-                    : "Aguardando simulacao..."}
-                </div>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="card">
-              <div className="knockout-prediction-list">
-                <h3>Palpites da 2a fase (jogos 73-104)</h3>
-                {visibleKnockoutMatches.length > 0 ? (
-                  visibleKnockoutMatches.map((match) => {
-                    const display = displayByGame.get(match.order);
-                    const homeTeam = display?.homeTeam ?? match.homeTeam;
-                    const awayTeam = display?.awayTeam ?? match.awayTeam;
-
-                    return (
-                      <div className="prediction-row" key={match.id}>
-                        <span className="pred-team pred-home">{homeTeam}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={values[match.id]?.homeGuess ?? ""}
-                          onChange={(e) => updateField(match.id, "homeGuess", e.target.value)}
-                        />
-                        <span className="pred-vs">x</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={values[match.id]?.awayGuess ?? ""}
-                          onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
-                        />
-                        <span className="pred-team pred-away">{awayTeam}</span>
-                        <small>
-                          Jogo {match.order} • {new Date(match.kickoffAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
-                        </small>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="message">Nenhum jogo desta fase disponivel no cadastro de partidas.</div>
-                )}
-              </div>
-            </div>
-
-            <div className="card">
-              <h3>Chaveamento completo do mata-mata</h3>
-              {simulation ? (
-                <div className="simulation-results">
-                  <div className="bracket-grid">
-                    {visibleKnockoutRounds.map((section) => (
-                      <section className="bracket-section" key={section.label}>
-                        <h4>{section.label}</h4>
-                        <div className="bracket-section-list">
-                          {section.matches.map((match) => (
-                            <article className="bracket-match" key={`${section.label}-${match.gameNumber}`}>
-                              <small>
-                                Jogo {match.gameNumber} • {match.dateLabel}
-                              </small>
-                              <strong>
-                                {match.homeTeam} x {match.awayTeam}
-                              </strong>
-                              <small>
-                                {match.homeSource} x {match.awaySource}
-                              </small>
-                              <small>{match.venue}</small>
-                            </article>
-                          ))}
+                            </thead>
+                            <tbody>
+                              {group.standings.map((row) => (
+                                <tr key={`${group.groupName}-${row.team}`} className={row.qualified ? "qualified-row" : undefined}>
+                                  <td>{row.position}</td>
+                                  <td>{row.team}</td>
+                                  <td>{row.points}</td>
+                                  <td>{row.goalDifference >= 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
                         </div>
                       </section>
                     ))}
                   </div>
+                ) : (
+                  <div className="message">
+                    {blankMatches.length > 0
+                      ? "Complete todos os palpites da fase de grupos para visualizar as tabelas."
+                      : "Aguardando simulacao..."}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {knockoutViewMode === "LIST" && (
+              <div className="card">
+                <div className="knockout-prediction-list">
+                  <h3>Palpites da 2a fase (jogos 73-104)</h3>
+                  {visibleKnockoutMatches.length > 0 ? (
+                    visibleKnockoutMatches.map((match) => {
+                      const display = displayByGame.get(match.order);
+                      const homeTeam = display?.homeTeam ?? match.homeTeam;
+                      const awayTeam = display?.awayTeam ?? match.awayTeam;
+
+                      return (
+                        <div className="prediction-row" key={match.id}>
+                          <span className="pred-team pred-home">{homeTeam}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={values[match.id]?.homeGuess ?? ""}
+                            onChange={(e) => updateField(match.id, "homeGuess", e.target.value)}
+                          />
+                          <span className="pred-vs">x</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={values[match.id]?.awayGuess ?? ""}
+                            onChange={(e) => updateField(match.id, "awayGuess", e.target.value)}
+                          />
+                          <span className="pred-team pred-away">{awayTeam}</span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="message">Nenhum jogo desta fase disponivel no cadastro de partidas.</div>
+                  )}
                 </div>
-              ) : (
-                <div className="message">
-                  {blankMatches.length > 0
-                    ? "Complete todos os palpites da fase de grupos para visualizar o chaveamento."
-                    : "Aguardando simulacao..."}
-                </div>
-              )}
-            </div>
+              </div>
+            )}
+
+            {knockoutViewMode === "LIST" && (
+              <div className="card">
+                <h3>Chaveamento completo do mata-mata</h3>
+                {simulation ? (
+                  <div className="simulation-results">
+                    <div className="bracket-grid">
+                      {visibleKnockoutRounds.map((section) => (
+                        <section className="bracket-section" key={section.label}>
+                          <h4>{section.label}</h4>
+                          <div className="bracket-section-list">
+                            {section.matches.map((match) => (
+                              <article className="bracket-match" key={`${section.label}-${match.gameNumber}`}>
+                                <strong>
+                                  <TeamLabel name={match.homeTeam} />
+                                  <span className="team-vs">x</span>
+                                  <TeamLabel name={match.awayTeam} />
+                                </strong>
+                                <small>
+                                  {match.homeSource} x {match.awaySource}
+                                </small>
+                                <small>{match.venue}</small>
+                              </article>
+                            ))}
+                          </div>
+                        </section>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="message">
+                    {blankMatches.length > 0
+                      ? "Complete todos os palpites da fase de grupos para visualizar o chaveamento."
+                      : "Aguardando simulacao..."}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </section>
+
+      {/* Bracket visual — fora do section-grid para ter largura total */}
+      {activeTab === "SECOND_PHASE" && knockoutViewMode === "VISUAL" && (
+        <div className="card card-bracket-visual">
+          <h3>Chaveamento completo do mata-mata</h3>
+          {simulation ? (
+            <BracketVisual rounds={visualBracketColumns.bracketRounds} />
+          ) : (
+            <div className="message">
+              {blankMatches.length > 0
+                ? "Complete todos os palpites da fase de grupos para visualizar o chaveamento."
+                : "Aguardando simulacao..."}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
