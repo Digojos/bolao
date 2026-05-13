@@ -841,8 +841,7 @@ button:disabled {
   gap: 12px;
 }
 
-.score-summary-card,
-.score-round-card {
+.score-summary-card {
   padding: 14px 16px;
   border-radius: 16px;
   border: 1px solid rgba(8, 52, 32, 0.1);
@@ -851,21 +850,194 @@ button:disabled {
   gap: 4px;
 }
 
-.score-summary-card span,
-.score-round-card small {
+.score-summary-card span {
   color: #557261;
 }
 
-.score-summary-card strong,
-.score-round-card strong {
+.score-summary-card strong {
   color: #123f28;
   font-size: 1rem;
 }
 
-.score-round-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+/* Scoring rules */
+.score-rules-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.score-rule {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.score-rule-5 {
+  background: rgba(11, 107, 63, 0.12);
+  color: #0b6b3f;
+}
+
+.score-rule-2 {
+  background: rgba(224, 182, 0, 0.16);
+  color: #7a5b00;
+}
+
+.score-rule-0 {
+  background: rgba(217, 66, 66, 0.1);
+  color: #9c1f1f;
+}
+
+/* Filter bar */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.filter-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: #557261;
+  font-weight: 600;
+}
+
+.filter-item select,
+.filter-item input[type="date"] {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(8, 52, 32, 0.18);
+  background: rgba(255, 255, 255, 0.85);
+  color: #123f28;
+  font-size: 0.85rem;
+  min-width: 130px;
+}
+
+.btn-clear-filters {
+  align-self: flex-end;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 66, 66, 0.3);
+  background: rgba(217, 66, 66, 0.08);
+  color: #9c1f1f;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-clear-filters:hover {
+  background: rgba(217, 66, 66, 0.16);
+}
+
+/* Matches table with sticky header */
+.score-matches-table-wrap {
+  overflow-y: auto;
+  max-height: 380px;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  border: 1px solid rgba(8, 52, 32, 0.08);
+}
+
+.score-matches-table-wrap table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.score-matches-table-wrap thead th {
+  position: sticky;
+  top: 0;
+  background: #f0f5f1;
+  z-index: 1;
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 0.8rem;
+  color: #557261;
+  border: none;
+  border-bottom: 2px solid rgba(8, 52, 32, 0.14);
+  white-space: nowrap;
+}
+
+.score-matches-table-wrap tbody td {
+  padding: 9px 12px;
+  font-size: 0.88rem;
+  border: none;
+  border-bottom: 1px solid rgba(8, 52, 32, 0.06);
+  color: #2a5239;
+}
+
+.score-matches-table-wrap tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.score-matches-table-wrap tbody tr:hover {
+  background: rgba(8, 52, 32, 0.03);
+}
+
+/* Points cell with tooltip */
+.td-points {
+  position: relative;
+  white-space: nowrap;
+}
+
+.td-empty {
+  text-align: center;
+  color: #557261;
+  padding: 20px !important;
+  font-style: italic;
+}
+
+.td-date {
+  white-space: nowrap;
+  font-size: 0.82rem;
+  color: #557261;
+}
+
+.vs-sep {
+  color: #8aab96;
+  font-size: 0.78rem;
+  margin: 0 1px;
+}
+
+.td-matchup {
+  white-space: nowrap;
+}
+
+.td-matchup .team-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Score tooltip */
+.score-tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  background: #1a3d28;
+  color: #e8f5ec;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  z-index: 100;
+  box-shadow: 0 4px 16px rgba(10, 34, 20, 0.3);
+  pointer-events: none;
+}
+
+.score-tooltip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 18px;
+  border: 6px solid transparent;
+  border-top-color: #1a3d28;
 }
 
 .points-pill {
@@ -907,7 +1079,10 @@ button:disabled {
 .modal-card {
   width: min(1080px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
-  overflow: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   border-radius: 24px;
   padding: 24px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 246, 0.98));

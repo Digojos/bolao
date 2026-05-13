@@ -412,15 +412,42 @@ function formatRoundLabel(roundKey: string) {
 
   const labels: Record<string, string> = {
     GROUP: "Fase de grupos",
-    ROUND_OF_16: "1a Fase",
-    QUARTER_FINAL: "Oitavas de final",
-    SEMI_FINAL: "Quartas de final",
+    ROUND_OF_16: "Rodada de 16",
+    QUARTER_FINAL: "Oitavas de Final",
+    SEMI_FINAL: "Semifinal",
     THIRD_PLACE: "Disputa do 3o lugar",
     FINAL: "Final",
   };
 
   return labels[roundKey] ?? roundKey;
 }
+
+function formatBreakdownStage(match: ScoreBreakdownMatch): string {
+  if (match.phase === "GROUP") {
+    return match.groupName ? `Grupo ${match.groupName}` : "Fase de grupos";
+  }
+
+  if (match.gameNumber >= 73 && match.gameNumber <= 88) return "2a Fase (16-avos)";
+  if (match.gameNumber >= 89 && match.gameNumber <= 96) return "Oitavas de final";
+  if (match.gameNumber >= 97 && match.gameNumber <= 100) return "Quartas de final";
+  if (match.gameNumber >= 101 && match.gameNumber <= 102) return "Semifinal";
+  if (match.gameNumber === 103) return "Disputa do 3o lugar";
+  if (match.gameNumber === 104) return "Final";
+
+  return formatRoundLabel(match.phase);
+}
+
+function formatMatchDate(kickoffAt: string): string {
+  return new Date(kickoffAt).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+
 
 type ToastChange = { match: string; before: string; after: string };
 
@@ -464,7 +491,100 @@ function Toast({ data, onClose }: { data: ToastData; onClose: () => void }) {
   );
 }
 
-function ScoreBreakdownContent({ data }: { data: ScoreBreakdownResponse }) {
+function getTooltipText(match: ScoreBreakdownMatch): string {
+  const guess = `${match.homeGuess}×${match.awayGuess}`;
+  const result = `${match.homeScore}×${match.awayScore}`;
+  const base = `Palpite: ${guess} — Resultado: ${result}`;
+  if (match.points === 5) return `${base} — Placar exato!`;
+  if (match.points === 2) return `${base} — Resultado correto, placar diferente`;
+  return `${base} — Palpite errado`;
+}
+
+function ScoreBreakdownContent({ data, token }: { data: ScoreBreakdownResponse; token?: string }) {
+  const [filterPhase, setFilterPhase] = useState<"" | "GROUP" | "KNOCKOUT">("");
+  const [filterGroup, setFilterGroup] = useState("");
+  const [filterDateFrom, setFilterDateFrom] = useState("");
+  const [filterDateTo, setFilterDateTo] = useState("");
+  const [tooltipMatchId, setTooltipMatchId] = useState<number | null>(null);
+  const [officialTeamsByGame, setOfficialTeamsByGame] = useState<Record<number, { homeTeam: string; awayTeam: string }>>({});
+
+  useEffect(() => {
+    if (tooltipMatchId === null) return;
+    function handleOutsideClick() {
+      setTooltipMatchId(null);
+    }
+    document.addEventListener("click", handleOutsideClick);
+    return () => document.removeEventListener("click", handleOutsideClick);
+  }, [tooltipMatchId]);
+
+  useEffect(() => {
+    if (!token || !data.matches.some((match) => match.phase !== "GROUP")) {
+      setOfficialTeamsByGame({});
+      return;
+    }
+
+    let cancelled = false;
+
+    api(token)
+      .get("/matches/official-simulation")
+      .then((response) => {
+        if (cancelled) return;
+        const simulation = response.data as SimulationResponse;
+        const rows = [simulation.knockout.firstPhase, ...simulation.knockout.secondPhase]
+          .flatMap((round) => round.matches);
+        const byGame: Record<number, { homeTeam: string; awayTeam: string }> = {};
+        for (const row of rows) {
+          byGame[row.gameNumber] = { homeTeam: row.homeTeam, awayTeam: row.awayTeam };
+        }
+        setOfficialTeamsByGame(byGame);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOfficialTeamsByGame({});
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [data.matches, token]);
+
+  const availableGroups = useMemo(() => {
+    const groups = data.matches
+      .filter((m) => m.phase === "GROUP")
+      .map((m) => m.groupName)
+      .filter((g): g is string => g !== null);
+    return Array.from(new Set(groups)).sort();
+  }, [data.matches]);
+
+  const filteredMatches = useMemo(() => {
+    return data.matches.filter((match) => {
+      if (filterPhase === "GROUP" && match.phase !== "GROUP") return false;
+      if (filterPhase === "KNOCKOUT" && match.phase === "GROUP") return false;
+      if (filterPhase === "GROUP" && filterGroup && match.groupName !== filterGroup) return false;
+      if (filterDateFrom) {
+        const kickoff = new Date(match.kickoffAt);
+        const from = new Date(`${filterDateFrom}T00:00:00`);
+        if (kickoff < from) return false;
+      }
+      if (filterDateTo) {
+        const kickoff = new Date(match.kickoffAt);
+        const to = new Date(`${filterDateTo}T23:59:59`);
+        if (kickoff > to) return false;
+      }
+      return true;
+    });
+  }, [data.matches, filterPhase, filterGroup, filterDateFrom, filterDateTo]);
+
+  const hasFilters = filterPhase !== "" || filterGroup !== "" || filterDateFrom !== "" || filterDateTo !== "";
+
+  function clearFilters() {
+    setFilterPhase("");
+    setFilterGroup("");
+    setFilterDateFrom("");
+    setFilterDateTo("");
+  }
+
   return (
     <div className="score-breakdown">
       <div className="score-breakdown-summary">
@@ -482,45 +602,106 @@ function ScoreBreakdownContent({ data }: { data: ScoreBreakdownResponse }) {
         </div>
       </div>
 
-      <div className="score-breakdown-rounds">
-        <h3>Rodada a rodada</h3>
-        <div className="score-round-grid">
-          {data.rounds.map((round) => (
-            <article key={round.roundKey} className="score-round-card">
-              <strong>{formatRoundLabel(round.roundKey)}</strong>
-              <span>{round.points} pts</span>
-              <small>{round.exactHits} exatos • {round.outcomeHits} resultados</small>
-            </article>
-          ))}
-        </div>
+      <div className="score-rules-box">
+        <span className="score-rule score-rule-5">⭐ 5 pts — placar exato</span>
+        <span className="score-rule score-rule-2">✓ 2 pts — resultado correto</span>
+        <span className="score-rule score-rule-0">✗ 0 pts — errou</span>
       </div>
 
-      <div className="score-breakdown-matches table-wrap">
-        <h3>Jogo a jogo</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Rodada</th>
-              <th>Confronto</th>
-              <th>Palpite</th>
-              <th>Resultado</th>
-              <th>Pontos</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.matches.map((match) => (
-              <tr key={`${data.user.userId}-${match.matchId}`}>
-                <td>{formatRoundLabel(match.roundKey)}</td>
-                <td>{match.homeTeam} x {match.awayTeam}</td>
-                <td>{match.homeGuess} x {match.awayGuess}</td>
-                <td>{match.homeScore} x {match.awayScore}</td>
-                <td>
-                  <span className={`points-pill points-pill-${match.points}`}>{match.points} pts</span>
-                </td>
+      <div className="score-breakdown-matches">
+        <div className="filter-bar">
+          <label className="filter-item">
+            <span>Fase</span>
+            <select
+              value={filterPhase}
+              onChange={(e) => {
+                setFilterPhase(e.target.value as "" | "GROUP" | "KNOCKOUT");
+                setFilterGroup("");
+              }}
+            >
+              <option value="">Todas</option>
+              <option value="GROUP">1ª Fase (Grupos)</option>
+              <option value="KNOCKOUT">2ª Fase (Mata-mata)</option>
+            </select>
+          </label>
+
+          {filterPhase === "GROUP" && (
+            <label className="filter-item">
+              <span>Grupo</span>
+              <select value={filterGroup} onChange={(e) => setFilterGroup(e.target.value)}>
+                <option value="">Todos</option>
+                {availableGroups.map((g) => (
+                  <option key={g} value={g}>Grupo {g}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="filter-item">
+            <span>De</span>
+            <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} />
+          </label>
+
+          <label className="filter-item">
+            <span>Até</span>
+            <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} />
+          </label>
+
+          {hasFilters && (
+            <button type="button" className="btn-clear-filters" onClick={clearFilters}>
+              Limpar
+            </button>
+          )}
+        </div>
+
+        <div className="score-matches-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Fase</th>
+                <th>Confronto</th>
+                <th>Palpite</th>
+                <th>Resultado</th>
+                <th>Pontos</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filteredMatches.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="td-empty">Nenhum jogo encontrado com esses filtros</td>
+                </tr>
+              )}
+              {filteredMatches.map((match) => (
+                <tr key={`${data.user.userId}-${match.matchId}`}>
+                  <td className="td-date">{formatMatchDate(match.kickoffAt)}</td>
+                  <td>{formatBreakdownStage(match)}</td>
+                  <td className="td-matchup"><TeamLabel name={officialTeamsByGame[match.gameNumber]?.homeTeam ?? match.homeTeam} /> <span className="vs-sep">×</span> <TeamLabel name={officialTeamsByGame[match.gameNumber]?.awayTeam ?? match.awayTeam} /></td>
+                  <td>{match.homeGuess} x {match.awayGuess}</td>
+                  <td>{match.homeScore} x {match.awayScore}</td>
+                  <td className="td-points">
+                    <button
+                      type="button"
+                      className={`points-pill points-pill-${match.points}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTooltipMatchId(tooltipMatchId === match.matchId ? null : match.matchId);
+                      }}
+                      aria-label="Ver detalhes da pontuação"
+                    >
+                      {match.points} pts
+                    </button>
+                    {tooltipMatchId === match.matchId && (
+                      <div className="score-tooltip" role="tooltip">
+                        {getTooltipText(match)}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -530,11 +711,13 @@ function ScoreBreakdownModal({
   data,
   loading,
   error,
+  token,
   onClose,
 }: {
   data: ScoreBreakdownResponse | null;
   loading: boolean;
   error: string;
+  token?: string;
   onClose: () => void;
 }) {
   return (
@@ -550,7 +733,7 @@ function ScoreBreakdownModal({
 
         {loading && <div className="message">Carregando detalhamento...</div>}
         {!loading && error && <div className="error">{error}</div>}
-        {!loading && !error && data && <ScoreBreakdownContent data={data} />}
+        {!loading && !error && data && <ScoreBreakdownContent data={data} token={token} />}
       </div>
     </div>
   );
@@ -1809,7 +1992,7 @@ function ProfilePage({ token, user }: { token: string; user: User }) {
         <h2>Minha pontuacao</h2>
         {isLoadingDetails && <div className="message">Carregando detalhamento...</div>}
         {!isLoadingDetails && detailsError && <div className="error">{detailsError}</div>}
-        {!isLoadingDetails && !detailsError && scoreDetails && <ScoreBreakdownContent data={scoreDetails} />}
+        {!isLoadingDetails && !detailsError && scoreDetails && <ScoreBreakdownContent data={scoreDetails} token={token} />}
       </section>
     </div>
   );
@@ -1890,6 +2073,7 @@ function RankingPage({ token }: { token: string }) {
           data={selectedDetails}
           loading={isLoadingDetails}
           error={detailsError}
+          token={token}
           onClose={() => {
             setSelectedUserId(null);
             setSelectedDetails(null);
