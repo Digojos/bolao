@@ -9,6 +9,7 @@ function toRoundKey(phase, groupName) {
 exports.rankingService = {
     async getRanking() {
         const users = await ranking_repository_1.rankingRepository.findUsersWithScore();
+        const latestSettledMatch = await ranking_repository_1.rankingRepository.findLatestSettledMatchUpdate();
         const ranking = users
             .map((user) => ({
             userId: user.id,
@@ -31,7 +32,45 @@ exports.rankingService = {
             ...row,
             rank: index + 1,
         }));
-        return { ranking };
+        return {
+            ranking,
+            lastUpdatedAt: latestSettledMatch?.updatedAt?.toISOString() ?? null,
+        };
+    },
+    async getUserBreakdown(userId) {
+        const user = await ranking_repository_1.rankingRepository.findUserWithScore(userId);
+        if (!user) {
+            return null;
+        }
+        const rounds = await ranking_repository_1.rankingRepository.findUserRoundScores(userId);
+        const predictions = await ranking_repository_1.rankingRepository.findSettledPredictionBreakdownByUser(userId);
+        const matches = predictions.map((prediction) => ({
+            matchId: prediction.match.id,
+            gameNumber: prediction.match.order,
+            roundKey: toRoundKey(prediction.match.phase, prediction.match.groupName),
+            phase: prediction.match.phase,
+            groupName: prediction.match.groupName,
+            homeTeam: prediction.match.homeTeam,
+            awayTeam: prediction.match.awayTeam,
+            homeGuess: prediction.homeGuess,
+            awayGuess: prediction.awayGuess,
+            homeScore: prediction.match.homeScore ?? 0,
+            awayScore: prediction.match.awayScore ?? 0,
+            points: prediction.points,
+            kickoffAt: prediction.match.kickoffAt,
+        }));
+        return {
+            user: {
+                userId: user.id,
+                name: user.name,
+                email: user.email,
+                totalPoints: user.userScore?.totalPoints ?? 0,
+                exactHits: user.userScore?.exactHits ?? 0,
+                outcomeHits: user.userScore?.outcomeHits ?? 0,
+            },
+            rounds: rounds,
+            matches,
+        };
     },
     async recalculateScoresForMatch(matchId) {
         const matchWithPredictions = await ranking_repository_1.rankingRepository.findMatchWithPredictions(matchId);

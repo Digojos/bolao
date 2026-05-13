@@ -10,6 +10,29 @@ type RankingBaseRow = {
   outcomeHits: number;
 };
 
+type RankingRoundRow = {
+  roundKey: string;
+  points: number;
+  exactHits: number;
+  outcomeHits: number;
+};
+
+type RankingMatchBreakdownRow = {
+  matchId: number;
+  gameNumber: number;
+  roundKey: string;
+  phase: string;
+  groupName: string | null;
+  homeTeam: string;
+  awayTeam: string;
+  homeGuess: number;
+  awayGuess: number;
+  homeScore: number;
+  awayScore: number;
+  points: number;
+  kickoffAt: Date;
+};
+
 type RankingUser = {
   id: string;
   name: string;
@@ -34,6 +57,7 @@ function toRoundKey(phase: string, groupName: string | null): string {
 export const rankingService = {
   async getRanking() {
     const users: RankingUser[] = await rankingRepository.findUsersWithScore();
+    const latestSettledMatch = await rankingRepository.findLatestSettledMatchUpdate();
 
     const ranking = users
       .map((user: RankingUser): RankingBaseRow => ({
@@ -55,7 +79,49 @@ export const rankingService = {
         rank: index + 1,
       }));
 
-    return { ranking };
+    return {
+      ranking,
+      lastUpdatedAt: latestSettledMatch?.updatedAt?.toISOString() ?? null,
+    };
+  },
+
+  async getUserBreakdown(userId: string) {
+    const user = await rankingRepository.findUserWithScore(userId);
+    if (!user) {
+      return null;
+    }
+
+    const rounds = await rankingRepository.findUserRoundScores(userId);
+    const predictions = await rankingRepository.findSettledPredictionBreakdownByUser(userId);
+
+    const matches: RankingMatchBreakdownRow[] = predictions.map((prediction) => ({
+      matchId: prediction.match.id,
+      gameNumber: prediction.match.order,
+      roundKey: toRoundKey(prediction.match.phase, prediction.match.groupName),
+      phase: prediction.match.phase,
+      groupName: prediction.match.groupName,
+      homeTeam: prediction.match.homeTeam,
+      awayTeam: prediction.match.awayTeam,
+      homeGuess: prediction.homeGuess,
+      awayGuess: prediction.awayGuess,
+      homeScore: prediction.match.homeScore ?? 0,
+      awayScore: prediction.match.awayScore ?? 0,
+      points: prediction.points,
+      kickoffAt: prediction.match.kickoffAt,
+    }));
+
+    return {
+      user: {
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        totalPoints: user.userScore?.totalPoints ?? 0,
+        exactHits: user.userScore?.exactHits ?? 0,
+        outcomeHits: user.userScore?.outcomeHits ?? 0,
+      },
+      rounds: rounds as RankingRoundRow[],
+      matches,
+    };
   },
 
   async recalculateScoresForMatch(matchId: number) {

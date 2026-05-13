@@ -38,7 +38,7 @@ export const matchesRepository = {
     });
   },
 
-  updateResult(
+  async updateResult(
     matchId: number,
     data: {
       homeScore: number;
@@ -49,10 +49,40 @@ export const matchesRepository = {
       awayRedCards?: number | null;
     },
   ) {
-    return prisma.match.update({
+    const match = await prisma.match.update({
       where: { id: matchId },
-      data,
+      data: {
+        homeScore: data.homeScore,
+        awayScore: data.awayScore,
+      },
     });
+
+    const hasCardData =
+      data.homeYellowCards !== undefined ||
+      data.awayYellowCards !== undefined ||
+      data.homeRedCards !== undefined ||
+      data.awayRedCards !== undefined;
+
+    if (hasCardData) {
+      await prisma.$executeRaw`
+        UPDATE \
+          \`Match\`
+        SET
+          \`homeYellowCards\` = ${data.homeYellowCards ?? null},
+          \`awayYellowCards\` = ${data.awayYellowCards ?? null},
+          \`homeRedCards\` = ${data.homeRedCards ?? null},
+          \`awayRedCards\` = ${data.awayRedCards ?? null}
+        WHERE \`id\` = ${matchId}
+      `;
+    }
+
+    return {
+      ...match,
+      homeYellowCards: data.homeYellowCards ?? null,
+      awayYellowCards: data.awayYellowCards ?? null,
+      homeRedCards: data.homeRedCards ?? null,
+      awayRedCards: data.awayRedCards ?? null,
+    };
   },
 
   createAuditLog(data: {

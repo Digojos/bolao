@@ -29,11 +29,53 @@ type Match = {
 };
 
 type RankingRow = {
+  userId: string;
   rank: number;
   name: string;
   totalPoints: number;
   exactHits: number;
   outcomeHits: number;
+};
+
+type RankingResponse = {
+  ranking: RankingRow[];
+  lastUpdatedAt: string | null;
+};
+
+type ScoreBreakdownRound = {
+  roundKey: string;
+  points: number;
+  exactHits: number;
+  outcomeHits: number;
+};
+
+type ScoreBreakdownMatch = {
+  matchId: number;
+  gameNumber: number;
+  roundKey: string;
+  phase: string;
+  groupName: string | null;
+  homeTeam: string;
+  awayTeam: string;
+  homeGuess: number;
+  awayGuess: number;
+  homeScore: number;
+  awayScore: number;
+  points: number;
+  kickoffAt: string;
+};
+
+type ScoreBreakdownResponse = {
+  user: {
+    userId: string;
+    name: string;
+    email: string;
+    totalPoints: number;
+    exactHits: number;
+    outcomeHits: number;
+  };
+  rounds: ScoreBreakdownRound[];
+  matches: ScoreBreakdownMatch[];
 };
 
 type PredictionFormValue = {
@@ -352,6 +394,34 @@ function getApiErrorMessage(error: unknown, fallbackMessage: string) {
   return data.message ?? fallbackMessage;
 }
 
+function formatDateTime(value?: string | null) {
+  if (!value) {
+    return "—";
+  }
+
+  return new Date(value).toLocaleString("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
+
+function formatRoundLabel(roundKey: string) {
+  if (roundKey.startsWith("GROUP_")) {
+    return `Grupo ${roundKey.replace("GROUP_", "")}`;
+  }
+
+  const labels: Record<string, string> = {
+    GROUP: "Fase de grupos",
+    ROUND_OF_16: "1a Fase",
+    QUARTER_FINAL: "Oitavas de final",
+    SEMI_FINAL: "Quartas de final",
+    THIRD_PLACE: "Disputa do 3o lugar",
+    FINAL: "Final",
+  };
+
+  return labels[roundKey] ?? roundKey;
+}
+
 type ToastChange = { match: string; before: string; after: string };
 
 type ToastData = {
@@ -390,6 +460,98 @@ function Toast({ data, onClose }: { data: ToastData; onClose: () => void }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function ScoreBreakdownContent({ data }: { data: ScoreBreakdownResponse }) {
+  return (
+    <div className="score-breakdown">
+      <div className="score-breakdown-summary">
+        <div className="score-summary-card">
+          <span>Total</span>
+          <strong>{data.user.totalPoints} pts</strong>
+        </div>
+        <div className="score-summary-card">
+          <span>Placares exatos</span>
+          <strong>{data.user.exactHits}</strong>
+        </div>
+        <div className="score-summary-card">
+          <span>Acertos de resultado</span>
+          <strong>{data.user.outcomeHits}</strong>
+        </div>
+      </div>
+
+      <div className="score-breakdown-rounds">
+        <h3>Rodada a rodada</h3>
+        <div className="score-round-grid">
+          {data.rounds.map((round) => (
+            <article key={round.roundKey} className="score-round-card">
+              <strong>{formatRoundLabel(round.roundKey)}</strong>
+              <span>{round.points} pts</span>
+              <small>{round.exactHits} exatos • {round.outcomeHits} resultados</small>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="score-breakdown-matches table-wrap">
+        <h3>Jogo a jogo</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Rodada</th>
+              <th>Confronto</th>
+              <th>Palpite</th>
+              <th>Resultado</th>
+              <th>Pontos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.matches.map((match) => (
+              <tr key={`${data.user.userId}-${match.matchId}`}>
+                <td>{formatRoundLabel(match.roundKey)}</td>
+                <td>{match.homeTeam} x {match.awayTeam}</td>
+                <td>{match.homeGuess} x {match.awayGuess}</td>
+                <td>{match.homeScore} x {match.awayScore}</td>
+                <td>
+                  <span className={`points-pill points-pill-${match.points}`}>{match.points} pts</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ScoreBreakdownModal({
+  data,
+  loading,
+  error,
+  onClose,
+}: {
+  data: ScoreBreakdownResponse | null;
+  loading: boolean;
+  error: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose} role="presentation">
+      <div className="modal-card" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="modal-header">
+          <div>
+            <h2>Detalhamento da pontuacao</h2>
+            {data && <p className="section-copy modal-copy">{data.user.name}</p>}
+          </div>
+          <button className="toast-close" onClick={onClose} aria-label="Fechar detalhamento">✕</button>
+        </div>
+
+        {loading && <div className="message">Carregando detalhamento...</div>}
+        {!loading && error && <div className="error">{error}</div>}
+        {!loading && !error && data && <ScoreBreakdownContent data={data} />}
+      </div>
     </div>
   );
 }
@@ -1563,12 +1725,26 @@ function SimulationPage({ token }: { token: string }) {
   );
 }
 
-function ProfilePage({ token }: { token: string }) {
+function ProfilePage({ token, user }: { token: string; user: User }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [scoreDetails, setScoreDetails] = useState<ScoreBreakdownResponse | null>(null);
+  const [isLoadingDetails, setIsLoadingDetails] = useState(true);
+  const [detailsError, setDetailsError] = useState("");
+
+  useEffect(() => {
+    setIsLoadingDetails(true);
+    setDetailsError("");
+
+    api(token)
+      .get(`/ranking/${user.id}/details`)
+      .then((response) => setScoreDetails(response.data as ScoreBreakdownResponse))
+      .catch((loadError) => setDetailsError(getApiErrorMessage(loadError, "Nao foi possivel carregar seu detalhamento de pontos.")))
+      .finally(() => setIsLoadingDetails(false));
+  }, [token, user.id]);
 
   async function handleChangePassword(event: FormEvent) {
     event.preventDefault();
@@ -1591,58 +1767,96 @@ function ProfilePage({ token }: { token: string }) {
   }
 
   return (
-    <section className="card page" style={{ maxWidth: 520 }}>
-      <h2>Minha conta</h2>
-      <p className="section-copy">Altere sua senha abaixo.</p>
-      <form onSubmit={handleChangePassword} className="grid-form">
-        <label>
-          Senha atual
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Nova senha
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Confirmacao de senha
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-          />
-        </label>
-        {error && <div className="error">{error}</div>}
-        {message && <div className="message">{message}</div>}
-        <button type="submit">Alterar senha</button>
-      </form>
-    </section>
+    <div className="page page-grid">
+      <section className="card" style={{ maxWidth: 520 }}>
+        <h2>Minha conta</h2>
+        <p className="section-copy">Altere sua senha abaixo.</p>
+        <form onSubmit={handleChangePassword} className="grid-form">
+          <label>
+            Senha atual
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            Nova senha
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            Confirmacao de senha
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+          </label>
+          {error && <div className="error">{error}</div>}
+          {message && <div className="message">{message}</div>}
+          <button type="submit">Alterar senha</button>
+        </form>
+      </section>
+
+      <section className="card">
+        <h2>Minha pontuacao</h2>
+        {isLoadingDetails && <div className="message">Carregando detalhamento...</div>}
+        {!isLoadingDetails && detailsError && <div className="error">{detailsError}</div>}
+        {!isLoadingDetails && !detailsError && scoreDetails && <ScoreBreakdownContent data={scoreDetails} />}
+      </section>
+    </div>
   );
 }
 
 function RankingPage({ token }: { token: string }) {
   const [rows, setRows] = useState<RankingRow[]>([]);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [selectedDetails, setSelectedDetails] = useState<ScoreBreakdownResponse | null>(null);
+  const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [detailsError, setDetailsError] = useState("");
 
   useEffect(() => {
     api(token)
       .get("/ranking")
-      .then((response) => setRows(response.data.ranking))
-      .catch(() => setRows([]));
+      .then((response) => {
+        const data = response.data as RankingResponse;
+        setRows(data.ranking);
+        setLastUpdatedAt(data.lastUpdatedAt);
+      })
+      .catch(() => {
+        setRows([]);
+        setLastUpdatedAt(null);
+      });
   }, [token]);
+
+  useEffect(() => {
+    if (!selectedUserId) {
+      return;
+    }
+
+    setIsLoadingDetails(true);
+    setDetailsError("");
+    setSelectedDetails(null);
+
+    api(token)
+      .get(`/ranking/${selectedUserId}/details`)
+      .then((response) => setSelectedDetails(response.data as ScoreBreakdownResponse))
+      .catch((error) => setDetailsError(getApiErrorMessage(error, "Nao foi possivel carregar o detalhamento deste usuario.")))
+      .finally(() => setIsLoadingDetails(false));
+  }, [selectedUserId, token]);
 
   return (
     <section className="card page">
       <h2>Ranking</h2>
+      <p className="section-copy">Ultima atualizacao em: {formatDateTime(lastUpdatedAt)}</p>
       <div className="table-wrap">
         <table>
         <thead>
@@ -1652,21 +1866,37 @@ function RankingPage({ token }: { token: string }) {
             <th>Pontos</th>
             <th>Placares exatos</th>
             <th>Acerto resultado</th>
+            <th>Detalhes</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.rank + row.name}>
+            <tr key={row.userId}>
               <td>{row.rank}</td>
               <td>{row.name}</td>
               <td>{row.totalPoints}</td>
               <td>{row.exactHits}</td>
               <td>{row.outcomeHits}</td>
+              <td>
+                <button type="button" onClick={() => setSelectedUserId(row.userId)}>Ver detalhes</button>
+              </td>
             </tr>
           ))}
         </tbody>
         </table>
       </div>
+      {selectedUserId && (
+        <ScoreBreakdownModal
+          data={selectedDetails}
+          loading={isLoadingDetails}
+          error={detailsError}
+          onClose={() => {
+            setSelectedUserId(null);
+            setSelectedDetails(null);
+            setDetailsError("");
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -1692,6 +1922,7 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
     awayRed: string;
   }>>({});
   const [message, setMessage] = useState("");
+  const [toast, setToast] = useState<ToastData | null>(null);
 
   function toDraft(match: Match) {
     return {
@@ -1772,17 +2003,21 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
       homeRed: string;
       awayRed: string;
     },
-    options?: { refreshSimulation?: boolean },
+    options?: { refreshSimulation?: boolean; showSuccessToast?: boolean; showErrorToast?: boolean },
   ) {
     const parseOptionalNumber = (value: string) => (value.trim() === "" ? null : Number(value));
     const targetMatch = matches.find((match) => match.id === matchId);
     if (targetMatch?.phase !== "GROUP" && !isFirstPhaseCompleted) {
-      setMessage("A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.");
+      const lockMessage = "A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.";
+      setMessage(lockMessage);
+      setToast({ kind: "error", title: "Nao foi possivel salvar", message: lockMessage });
       return false;
     }
 
     if (draft.home.trim() === "" || draft.away.trim() === "") {
-      setMessage("Preencha gols de casa e visitante antes de salvar.");
+      const validationMessage = "Preencha gols de casa e visitante antes de salvar.";
+      setMessage(validationMessage);
+      setToast({ kind: "error", title: "Dados incompletos", message: validationMessage });
       return false;
     }
 
@@ -1806,17 +2041,28 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
       if (options?.refreshSimulation ?? true) {
         await refreshOfficialSimulation();
       }
+      const successMessage = `${targetMatch?.homeTeam ?? "Time da casa"} x ${targetMatch?.awayTeam ?? "Time visitante"}`;
       setMessage("Resultado salvo com sucesso.");
+      if (options?.showSuccessToast ?? true) {
+        setToast({ kind: "success", title: "Resultado salvo", message: successMessage });
+      }
       return true;
     } catch (error) {
-      setMessage(getApiErrorMessage(error, "Nao foi possivel salvar o resultado."));
+      console.error("Erro ao salvar resultado:", error);
+      const errorMessage = getApiErrorMessage(error, "Nao foi possivel salvar o resultado.");
+      setMessage(errorMessage);
+      if (options?.showErrorToast ?? true) {
+        setToast({ kind: "error", title: "Falha ao salvar", message: errorMessage });
+      }
       return false;
     }
   }
 
   async function saveAllVisibleResults() {
     if (isSecondPhaseLocked) {
-      setMessage("A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.");
+      const lockMessage = "A 2a fase so pode receber resultados depois que todos os jogos da 1a fase estiverem finalizados.";
+      setMessage(lockMessage);
+      setToast({ kind: "error", title: "2a fase bloqueada", message: lockMessage });
       return;
     }
 
@@ -1839,6 +2085,7 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
 
     if (changedMatches.length === 0) {
       setMessage("Nenhuma alteracao pendente nesta aba.");
+      setToast({ kind: "success", title: "Nada para salvar", message: "Nenhuma alteracao pendente nesta aba." });
       return;
     }
 
@@ -1848,24 +2095,51 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
     });
 
     if (invalid) {
-      setMessage("Existem linhas alteradas sem placar completo. Preencha gols de casa e visitante para salvar tudo.");
+      const validationMessage = "Existem linhas alteradas sem placar completo. Preencha gols de casa e visitante para salvar tudo.";
+      setMessage(validationMessage);
+      setToast({ kind: "error", title: "Dados incompletos", message: validationMessage });
       return;
     }
 
     try {
       const results = await Promise.all(
-        changedMatches.map((match) => saveResult(match.id, drafts[match.id]!, { refreshSimulation: false })),
+        changedMatches.map((match) =>
+          saveResult(match.id, drafts[match.id]!, {
+            refreshSimulation: false,
+            showSuccessToast: false,
+            showErrorToast: false,
+          }),
+        ),
       );
       const successCount = results.filter(Boolean).length;
+      const failedCount = changedMatches.length - successCount;
       if (successCount === 0) {
-        setMessage("Nao foi possivel salvar os resultados desta aba.");
+        const allFailedMessage = "Nao foi possivel salvar os resultados desta aba.";
+        setMessage(allFailedMessage);
+        setToast({ kind: "error", title: "Falha no salvamento em lote", message: allFailedMessage });
         return;
       }
 
       await refreshOfficialSimulation();
       setMessage(`${successCount} resultado(s) salvo(s) com sucesso.`);
+      if (failedCount > 0) {
+        setToast({
+          kind: "error",
+          title: "Salvamento parcial",
+          message: `${successCount} resultado(s) salvo(s) e ${failedCount} falha(s).`,
+        });
+      } else {
+        setToast({
+          kind: "success",
+          title: "Salvamento concluido",
+          message: `${successCount} resultado(s) salvo(s) com sucesso.`,
+        });
+      }
     } catch {
-      setMessage("Nao foi possivel salvar todos os resultados desta aba.");
+      console.error("Erro inesperado no salvamento em lote.");
+      const batchErrorMessage = "Nao foi possivel salvar todos os resultados desta aba.";
+      setMessage(batchErrorMessage);
+      setToast({ kind: "error", title: "Falha no salvamento em lote", message: batchErrorMessage });
     }
   }
 
@@ -1875,6 +2149,7 @@ function AdminResultsPage({ token, user }: { token: string; user: User }) {
 
   return (
     <section className="card page">
+      {toast && <Toast data={toast} onClose={() => setToast(null)} />}
       <h2>Resultados reais (Admin)</h2>
       <p className="section-copy">Atualize os placares oficiais para recalcular a pontuacao do bolao.</p>
       <div className="simulation-tabs" role="tablist" aria-label="Fases dos resultados reais">
@@ -2072,7 +2347,7 @@ function PrivateLayout({ token, user, onLogout }: { token: string; user: User; o
         <Route path="/simulacao-mata-mata" element={<SimulationPage token={token} />} />
         <Route path="/ranking" element={<RankingPage token={token} />} />
         <Route path="/admin/resultados" element={<AdminResultsPage token={token} user={user} />} />
-        <Route path="/minha-conta" element={<ProfilePage token={token} />} />
+        <Route path="/minha-conta" element={<ProfilePage token={token} user={user} />} />
         <Route path="*" element={<Navigate to="/palpites" replace />} />
       </Routes>
     </div>

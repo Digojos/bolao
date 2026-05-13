@@ -19,6 +19,79 @@ export const rankingRepository = {
     });
   },
 
+  findLatestSettledMatchUpdate() {
+    return prisma.match.findFirst({
+      where: {
+        homeScore: { not: null },
+        awayScore: { not: null },
+      },
+      orderBy: { updatedAt: "desc" },
+      select: { updatedAt: true },
+    });
+  },
+
+  findUserWithScore(userId: string) {
+    return prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        userScore: {
+          select: {
+            totalPoints: true,
+            exactHits: true,
+            outcomeHits: true,
+          },
+        },
+      },
+    });
+  },
+
+  findUserRoundScores(userId: string) {
+    return prisma.userRoundScore.findMany({
+      where: { userId },
+      orderBy: [{ roundKey: "asc" }],
+      select: {
+        roundKey: true,
+        points: true,
+        exactHits: true,
+        outcomeHits: true,
+      },
+    });
+  },
+
+  findSettledPredictionBreakdownByUser(userId: string) {
+    return prisma.prediction.findMany({
+      where: {
+        userId,
+        match: {
+          homeScore: { not: null },
+          awayScore: { not: null },
+        },
+      },
+      orderBy: [{ match: { order: "asc" } }],
+      select: {
+        homeGuess: true,
+        awayGuess: true,
+        points: true,
+        match: {
+          select: {
+            id: true,
+            order: true,
+            phase: true,
+            groupName: true,
+            homeTeam: true,
+            awayTeam: true,
+            homeScore: true,
+            awayScore: true,
+            kickoffAt: true,
+          },
+        },
+      },
+    });
+  },
+
   findMatchWithPredictions(matchId: number) {
     return prisma.match.findUnique({
       where: { id: matchId },

@@ -29,11 +29,37 @@ exports.matchesRepository = {
             },
         });
     },
-    updateResult(matchId, data) {
-        return prisma_1.prisma.match.update({
+    async updateResult(matchId, data) {
+        const match = await prisma_1.prisma.match.update({
             where: { id: matchId },
-            data,
+            data: {
+                homeScore: data.homeScore,
+                awayScore: data.awayScore,
+            },
         });
+        const hasCardData = data.homeYellowCards !== undefined ||
+            data.awayYellowCards !== undefined ||
+            data.homeRedCards !== undefined ||
+            data.awayRedCards !== undefined;
+        if (hasCardData) {
+            await prisma_1.prisma.$executeRaw `
+        UPDATE \
+          \`Match\`
+        SET
+          \`homeYellowCards\` = ${data.homeYellowCards ?? null},
+          \`awayYellowCards\` = ${data.awayYellowCards ?? null},
+          \`homeRedCards\` = ${data.homeRedCards ?? null},
+          \`awayRedCards\` = ${data.awayRedCards ?? null}
+        WHERE \`id\` = ${matchId}
+      `;
+        }
+        return {
+            ...match,
+            homeYellowCards: data.homeYellowCards ?? null,
+            awayYellowCards: data.awayYellowCards ?? null,
+            homeRedCards: data.homeRedCards ?? null,
+            awayRedCards: data.awayRedCards ?? null,
+        };
     },
     createAuditLog(data) {
         return prisma_1.prisma.auditLog.create({ data });
