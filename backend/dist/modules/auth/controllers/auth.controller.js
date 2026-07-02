@@ -26,6 +26,11 @@ const changePasswordSchema = zod_1.z.object({
     newPassword: zod_1.z.string().min(6),
     confirmPassword: zod_1.z.string().min(6),
 });
+const adminResetPasswordSchema = zod_1.z.object({
+    email: zod_1.z.string().email(),
+    newPassword: zod_1.z.string().min(6),
+    confirmPassword: zod_1.z.string().min(6),
+});
 exports.authController = {
     async register(req, res) {
         const data = registerSchema.parse(req.body);
@@ -54,6 +59,11 @@ exports.authController = {
     async changePassword(req, res) {
         const data = changePasswordSchema.parse(req.body);
         const result = await auth_service_1.authService.changePassword(req.user.userId, data);
+        return res.status(result.status).json(result.body);
+    },
+    async adminResetPassword(req, res) {
+        const data = adminResetPasswordSchema.parse(req.body);
+        const result = await auth_service_1.authService.adminResetPassword(data);
         return res.status(result.status).json(result.body);
     },
 };

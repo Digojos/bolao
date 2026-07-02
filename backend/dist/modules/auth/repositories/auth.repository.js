@@ -49,5 +49,15 @@ exports.authRepository = {
             data: { passwordHash },
         });
     },
+    updatePasswordByEmail(email, passwordHash) {
+        return prisma_1.prisma.user.update({
+            where: { email },
+            data: {
+                passwordHash,
+                resetPasswordToken: null,
+                resetPasswordExpiresAt: null,
+            },
+        });
+    },
 };
 //# sourceMappingURL=auth.repository.js.map
