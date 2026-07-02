@@ -171,4 +171,23 @@ export const authService = {
       body: { message: "Senha redefinida com sucesso." },
     };
   },
+
+  async adminResetPassword(data: { email: string; newPassword: string; confirmPassword: string }) {
+    if (data.newPassword !== data.confirmPassword) {
+      return {
+        status: 400 as const,
+        body: { message: "Nova senha e confirmacao precisam ser iguais." },
+      };
+    }
+
+    const user = await authRepository.findByEmail(data.email);
+    if (!user) {
+      return { status: 404 as const, body: { message: "Usuario nao encontrado." } };
+    }
+
+    const passwordHash = await bcrypt.hash(data.newPassword, 10);
+    await authRepository.updatePasswordByEmail(data.email, passwordHash);
+
+    return { status: 200 as const, body: { message: "Senha redefinida com sucesso." } };
+  },
 };

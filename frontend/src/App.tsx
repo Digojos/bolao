@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import axios, { AxiosError } from "axios";
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import "./App.css";
 
 type Role = "ADMIN" | "PLAYER";
@@ -1909,6 +1909,7 @@ function SimulationPage({ token }: { token: string }) {
 }
 
 function ProfilePage({ token, user }: { token: string; user: User }) {
+  const [activeProfileSection, setActiveProfileSection] = useState<"RESET" | "SCORE">("RESET");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -1950,49 +1951,76 @@ function ProfilePage({ token, user }: { token: string; user: User }) {
   }
 
   return (
-    <div className="page page-grid">
-      <section className="card" style={{ maxWidth: 520 }}>
+    <div className="page">
+      <section className="card profile-card">
         <h2>Minha conta</h2>
-        <p className="section-copy">Altere sua senha abaixo.</p>
-        <form onSubmit={handleChangePassword} className="grid-form">
-          <label>
-            Senha atual
-            <input
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Nova senha
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Confirmacao de senha
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-            />
-          </label>
-          {error && <div className="error">{error}</div>}
-          {message && <div className="message">{message}</div>}
-          <button type="submit">Alterar senha</button>
-        </form>
-      </section>
+        <div className="profile-menu-tabs" role="tablist" aria-label="Opcoes da minha conta">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeProfileSection === "RESET"}
+            className={activeProfileSection === "RESET" ? "is-active" : ""}
+            onClick={() => setActiveProfileSection("RESET")}
+          >
+            Reset senha
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeProfileSection === "SCORE"}
+            className={activeProfileSection === "SCORE" ? "is-active" : ""}
+            onClick={() => setActiveProfileSection("SCORE")}
+          >
+            Minha pontuacao
+          </button>
+        </div>
 
-      <section className="card">
-        <h2>Minha pontuacao</h2>
-        {isLoadingDetails && <div className="message">Carregando detalhamento...</div>}
-        {!isLoadingDetails && detailsError && <div className="error">{detailsError}</div>}
-        {!isLoadingDetails && !detailsError && scoreDetails && <ScoreBreakdownContent data={scoreDetails} token={token} />}
+        {activeProfileSection === "RESET" && (
+          <div className="profile-section-pane">
+            <p className="section-copy">Altere sua senha abaixo.</p>
+            <form onSubmit={handleChangePassword} className="grid-form profile-reset-form">
+              <label>
+                Senha atual
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Nova senha
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Confirmacao de senha
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                />
+              </label>
+              {error && <div className="error">{error}</div>}
+              {message && <div className="message">{message}</div>}
+              <button type="submit">Alterar senha</button>
+            </form>
+          </div>
+        )}
+
+        {activeProfileSection === "SCORE" && (
+          <div className="profile-section-pane">
+            <h3>Minha pontuacao</h3>
+            {isLoadingDetails && <div className="message">Carregando detalhamento...</div>}
+            {!isLoadingDetails && detailsError && <div className="error">{detailsError}</div>}
+            {!isLoadingDetails && !detailsError && scoreDetails && <ScoreBreakdownContent data={scoreDetails} token={token} />}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -2507,6 +2535,25 @@ function AdminResultRow({
 }
 
 function PrivateLayout({ token, user, onLogout }: { token: string; user: User; onLogout: () => void }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+
+    function handleOutsideClick(event: MouseEvent) {
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target)) {
+        setMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [menuOpen]);
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -2514,16 +2561,45 @@ function PrivateLayout({ token, user, onLogout }: { token: string; user: User; o
           <strong className="brand-mark">Bolao Copa</strong>
           <span className="brand-tag">Palpites, placares e ranking em clima de Mundial</span>
         </div>
-        <nav className="main-nav">
-          <Link to="/palpites">Palpites</Link>
-          <Link to="/simulacao-mata-mata">Simulacao</Link>
-          <Link to="/ranking">Ranking</Link>
-          <Link to="/admin/resultados">Resultados</Link>
-          <Link to="/minha-conta">Minha conta</Link>
-        </nav>
-        <div className="account">
+
+        <div className="account" ref={menuRef}>
           <span className="account-name">{user.name}</span>
-          <button onClick={onLogout}>Sair</button>
+
+          <button
+            type="button"
+            className="menu-toggle"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <span className="menu-bars" aria-hidden="true" />
+            Menu
+          </button>
+
+          {menuOpen && (
+            <nav className="menu-dropdown" role="menu" aria-label="Menu principal">
+              <NavLink to="/palpites" onClick={() => setMenuOpen(false)} role="menuitem">
+                Palpites
+              </NavLink>
+              <NavLink to="/simulacao-mata-mata" onClick={() => setMenuOpen(false)} role="menuitem">
+                Simulacao
+              </NavLink>
+              <NavLink to="/ranking" onClick={() => setMenuOpen(false)} role="menuitem">
+                Ranking
+              </NavLink>
+              {user.role === "ADMIN" && (
+                <NavLink to="/admin/resultados" onClick={() => setMenuOpen(false)} role="menuitem">
+                  Resultados
+                </NavLink>
+              )}
+              <NavLink to="/minha-conta" onClick={() => setMenuOpen(false)} role="menuitem">
+                Minha conta
+              </NavLink>
+              <button type="button" className="menu-logout" onClick={onLogout} role="menuitem">
+                Sair
+              </button>
+            </nav>
+          )}
         </div>
       </header>
       <Routes>

@@ -61,6 +61,15 @@ export const openApiDocument = {
           confirmPassword: { type: "string", minLength: 6 },
         },
       },
+      AdminPasswordResetRequest: {
+        type: "object",
+        required: ["email", "newPassword", "confirmPassword"],
+        properties: {
+          email: { type: "string", format: "email" },
+          newPassword: { type: "string", minLength: 6 },
+          confirmPassword: { type: "string", minLength: 6 },
+        },
+      },
       MatchCreateRequest: {
         type: "object",
         required: ["phase", "homeTeam", "awayTeam", "kickoffAt", "order"],
@@ -214,6 +223,29 @@ export const openApiDocument = {
         responses: {
           "200": { description: "Senha redefinida" },
           "400": { description: "Token invalido ou expirado" },
+        },
+      },
+    },
+    "/auth/admin/reset-password": {
+      put: {
+        tags: ["Auth"],
+        summary: "Redefinir senha de um usuario (admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                $ref: "#/components/schemas/AdminPasswordResetRequest",
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Senha redefinida" },
+          "400": { description: "Dados invalidos" },
+          "403": { description: "Acesso negado" },
+          "404": { description: "Usuario nao encontrado" },
         },
       },
     },

@@ -56,29 +56,8 @@
   color: rgba(247, 251, 248, 0.72);
 }
 
-.main-nav {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.topbar a {
-  color: #f7fbf8;
-  text-decoration: none;
-  padding: 10px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: transform 180ms ease, background 180ms ease, border-color 180ms ease;
-}
-
-.topbar a:hover {
-  transform: translateY(-1px);
-  background: rgba(255, 214, 10, 0.14);
-  border-color: rgba(255, 214, 10, 0.22);
-}
-
 .topbar .account {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -86,6 +65,97 @@
 
 .account-name {
   color: rgba(247, 251, 248, 0.78);
+}
+
+.menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f7fbf8;
+  cursor: pointer;
+}
+
+.menu-toggle:hover {
+  background: rgba(255, 214, 10, 0.14);
+  border-color: rgba(255, 214, 10, 0.22);
+}
+
+.menu-bars {
+  width: 14px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 2px;
+  position: relative;
+}
+
+.menu-bars::before,
+.menu-bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 14px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 2px;
+}
+
+.menu-bars::before {
+  top: -5px;
+}
+
+.menu-bars::after {
+  top: 5px;
+}
+
+.menu-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 210px;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(8, 52, 32, 0.12);
+  background: #f8fbf9;
+  box-shadow: 0 16px 35px rgba(10, 34, 20, 0.22);
+  z-index: 20;
+}
+
+.menu-dropdown a,
+.menu-dropdown .menu-logout {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  text-decoration: none;
+  padding: 9px 10px;
+  font-weight: 600;
+  text-align: left;
+  color: #11452b;
+  background: transparent;
+}
+
+.menu-dropdown a:hover,
+.menu-dropdown .menu-logout:hover {
+  background: rgba(8, 52, 32, 0.08);
+}
+
+.menu-dropdown a.active {
+  background: rgba(224, 182, 0, 0.16);
+  color: #7a5b00;
+}
+
+.menu-dropdown .menu-logout {
+  cursor: pointer;
+  color: #a02121;
+  border-top: 1px solid rgba(8, 52, 32, 0.08);
+  margin-top: 4px;
+  padding-top: 10px;
 }
 
 .app-shell {
@@ -105,6 +175,41 @@
 .page-grid {
   display: grid;
   gap: 20px;
+}
+
+.profile-card {
+  max-width: 1200px;
+}
+
+.profile-menu-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.profile-menu-tabs button {
+  border: 1px solid rgba(8, 52, 32, 0.14);
+  background: rgba(255, 255, 255, 0.75);
+  color: #164d31;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profile-menu-tabs button.is-active {
+  background: rgba(224, 182, 0, 0.16);
+  border-color: rgba(224, 182, 0, 0.32);
+  color: #7a5b00;
+}
+
+.profile-section-pane {
+  margin-top: 8px;
+}
+
+.profile-reset-form {
+  max-width: 520px;
 }
 
 .card {
@@ -1166,13 +1271,13 @@ tbody tr:hover {
 
 @media (max-width: 760px) {
   .topbar {
-    align-items: flex-start;
-    flex-direction: column;
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 
   .topbar .account {
-    width: 100%;
-    justify-content: space-between;
+    margin-left: auto;
   }
 
   .match-row {
